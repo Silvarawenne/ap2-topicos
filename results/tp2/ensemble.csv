@@ -7,6 +7,8 @@ ft_deit_s_cosine_main,DeiT-S (ImageNet) · ajuste fino · cosine · aum. main,0.
 ft_dinov2_s_const_main,DINOv2 ViT-S/14 · ajuste fino · const · aum. main,0.5116025103445734,0.4793730410464704,0.5425422534380934,1424
 ft_dinov2_s_cosine_main,DINOv2 ViT-S/14 · ajuste fino · cosine · aum. main,0.5791486577397683,0.5465201129634986,0.6107451558448299,1424
 ft_dinov2_s_llrd_main,DINOv2 ViT-S/14 · ajuste fino · llrd · aum. main,0.8274967514814167,0.8026177666232289,0.8513786588644537,1424
+ft_dinov2_s_llrd_none,DINOv2 ViT-S/14 · ajuste fino · llrd · aum. none,0.7848006192920534,0.7580712585743241,0.8109021148249186,1424
+ft_dinov2_s_llrd_strong,DINOv2 ViT-S/14 · ajuste fino · llrd · aum. strong,0.828565767525873,0.8036866701684525,0.8521547244086621,1424
 ft_radimagenet_resnet50_cosine_main,ResNet-50 (RadImageNet) · ajuste fino · cosine · aum. main,0.7493595119388817,0.7196286167302998,0.7774300449189802,1424
 ft_resnet50_cosine_main,ResNet-50 (ImageNet) · ajuste fino · cosine · aum. main,0.7957142593838413,0.7684623504785104,0.8221543905362749,1424
 ft_resnet50_cosine_none,ResNet-50 (ImageNet) · ajuste fino · cosine · aum. none,0.7260922855747343,0.6970282249456039,0.7550448482105098,1424

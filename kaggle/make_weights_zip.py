@@ -1,8 +1,8 @@
 """Empacota os pesos e as predições de validação de uma configuração (3 sementes) para subir
 como Dataset do Kaggle (entrada do notebook de submissão, que roda sem internet).
 
-  python kaggle/make_weights_zip.py --config ft_dinov2_s_llrd_main --roots kaggle_outputs \
-      --out kaggle/tp2-pesos-dinov2-llrd.zip
+  python kaggle/make_weights_zip.py --config ft_dinov2_s_llrd_strong --roots kaggle_outputs \
+      --out kaggle/tp2-pesos-dinov2-llrd-strong.zip
 
 Por semente: model.pt, exam_val.csv (calibração de Platt), exam_official_test.csv (conferência
 DICOM -> rede x extração), run.json e metrics.json.
@@ -14,9 +14,9 @@ from pathlib import Path
 KEEP = ("model.pt", "exam_val.csv", "exam_official_test.csv", "run.json", "metrics.json")
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--config", default="ft_dinov2_s_llrd_main")
+ap.add_argument("--config", default="ft_dinov2_s_llrd_strong")
 ap.add_argument("--roots", nargs="+", default=["kaggle_outputs"])
-ap.add_argument("--out", default="kaggle/tp2-pesos-dinov2-llrd.zip")
+ap.add_argument("--out", default="kaggle/tp2-pesos-dinov2-llrd-strong.zip")
 a = ap.parse_args()
 dirs = {}
 for r in a.roots:

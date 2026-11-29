@@ -125,7 +125,9 @@ def planned_comparisons(summ: pd.DataFrame) -> list[tuple[str, str, str]]:
              ("melhor ImageNet/auto-sup. x RadImageNet (ajuste fino)", top, med)]
     for m in ("resnet50", "radimagenet_resnet50", "deit_s", "dinov2_s"):
         comps.append((f"ajuste fino x congelado: {NAMES[m]}", best_by_val(summ, rf"^ft_{m}_"), f"frozen_{m}"))
-    comps += [("aumento: principal x nenhum (ResNet-50)", "ft_resnet50_cosine_main", "ft_resnet50_cosine_none"),
+    comps += [("aumento: principal x nenhum (DINOv2 LLRD)", "ft_dinov2_s_llrd_main", "ft_dinov2_s_llrd_none"),
+              ("aumento: forte x principal (DINOv2 LLRD)", "ft_dinov2_s_llrd_strong", "ft_dinov2_s_llrd_main"),
+              ("aumento: principal x nenhum (ResNet-50)", "ft_resnet50_cosine_main", "ft_resnet50_cosine_none"),
               ("aumento: forte x principal (ResNet-50)", "ft_resnet50_cosine_strong", "ft_resnet50_cosine_main"),
               ("ajuste fino: LLRD x cosseno (DINOv2)", "ft_dinov2_s_llrd_main", "ft_dinov2_s_cosine_main"),
               ("ajuste fino: cosseno x constante (DINOv2)", "ft_dinov2_s_cosine_main", "ft_dinov2_s_const_main")]
