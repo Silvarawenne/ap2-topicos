@@ -189,3 +189,34 @@ def test_queue_time_limit_skips_jobs(world):
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
     assert "INTERROMPIDA" in r.stdout and "PARA REFAZER" in r.stdout
+
+
+def test_explain_end_to_end(world):
+    """Seleção -> Grad-CAM/oclusão -> atalhos -> randomização -> mascaramento -> figuras."""
+    root, _ = world
+    script = str(ROOT / "scripts" / "10_tp2.py")
+    jobs = ["ft:resnet50:const:none:5", "ft:dinov2_s:const:none:5", "frozen:resnet50"]
+    r = subprocess.run([sys.executable, script, "queue", "--jobs", *jobs, "--max-steps", "1",
+                        "--config", str(root / "cfg.yaml"), "--no-pretrained"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    runs = root / "runs"
+    out = root / "xai"
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "14_explain.py"), "run", "--runs",
+                        f"cnn={runs / 'ft_resnet50_const_none_s5'}", f"vit={runs / 'ft_dinov2_s_const_none_s5'}",
+                        f"congelado={runs / 'frozen_resnet50_s0'}", "--out", str(out), "--config",
+                        str(root / "cfg.yaml"), "--no-pretrained", "--n-pos", "2", "--n-neg", "1", "--n-err", "1",
+                        "--mask-exams", "2", "--mask-slices", "12"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    ex = pd.read_csv(out / "examples.csv")
+    assert {"comum_tep", "comum_sem_tep", "falso_negativo", "falso_positivo"} <= set(ex["group"])
+    maps = np.load(out / "maps.npz")
+    for k in ("cnn", "vit", "congelado"):
+        for meth in ("gradcam", "occlusion"):
+            a = maps[f"{k}__{meth}"]
+            assert a.shape == (len(ex), *maps["images"].shape[1:]) and np.isfinite(a.astype(np.float32)).all()
+    assert np.abs(maps["vit__gradcam"].astype(np.float32)).sum() > 0      # gradiente chega aos patches
+    rnd = pd.read_csv(out / "randomization.csv")
+    assert set(rnd["model"]) == {"cnn", "vit"} and rnd["step"].nunique() == 6
+    assert len(pd.read_csv(out / "masking.csv")) == 3
+    for f in ("fig_xai_comum.png", "fig_xai_erros.png", "fig_xai_randomizacao.png", "selection.csv"):
+        assert (out / f).exists(), f
