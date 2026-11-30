@@ -10,7 +10,12 @@ Métodos
     passo 16, preenchida com a versão borrada da própria imagem (preencher com zero imitaria ar e
     tiraria a imagem da distribuição). Valor = queda do logit; mapa = média das janelas que cobrem
     cada pixel. Os 3 canais 2.5D são ocluídos no mesmo lugar.
-  Alvo dos dois: o logit de "TEP no corte".
+  * Relevância para Transformers (Chefer et al., CVPR 2021), só nos ViTs: gradiente x atenção
+    propagado por todos os blocos. Na 1a execução no Kaggle, o Grad-CAM do DINOv2 ajustado saiu
+    identicamente zero em 26 dos 36 exemplos (os pesos médios do gradiente ficam negativos e o ReLU
+    apaga tudo); ele continua calculado e relatado, mas o método interno do ViT nas comparações e
+    figuras é o de Chefer (pe_tp2.explain.internal).
+  Alvo de todos: o logit de "TEP no corte".
 
 Teste de randomização (Adebayo et al., NeurIPS 2018), em cascata do topo para a entrada: a cada
 etapa, os pesos (tensores com ndim > 1) de mais um estágio são trocados por gaussianas com o desvio
@@ -104,6 +109,44 @@ def gradcam(m: Net, x: torch.Tensor) -> np.ndarray:
     return cam[:, 0].detach().cpu().numpy()
 
 
+def chefer(m: Net, x: torch.Tensor) -> np.ndarray:
+    """Relevância para Transformers de Chefer et al. (CVPR 2021, regra gradiente x atenção):
+    R = I; a cada bloco R <- R + mean_cabeças(relu(dA ⊙ A)) @ R; mapa = linha do CLS nos patches.
+    Só ViT (na CNN devolve o Grad-CAM)."""
+    if m.family != "vit":
+        return gradcam(m, x)
+    store, hooks, saved = [], [], []
+    for b in m.backbone.blocks:
+        saved.append(b.attn.fused_attn)
+        b.attn.fused_attn = False                       # para expor a matriz de atenção
+
+        def hook(_, __, out):
+            out.retain_grad()
+            store.append(out)
+        hooks.append(b.attn.attn_drop.register_forward_hook(hook))
+    try:
+        with torch.enable_grad():
+            logit = m(x)
+            m.zero_grad(set_to_none=True)
+            logit.sum().backward()
+        n = store[0].shape[-1]
+        R = torch.eye(n, device=x.device).expand(x.shape[0], n, n).clone()
+        for A in store:
+            cam = (A.grad * A).clamp(min=0).mean(1)
+            R = R + torch.bmm(cam, R)
+        npre = getattr(m.backbone, "num_prefix_tokens", 1)
+        rel = R[:, 0, npre:]
+        side = int(round(rel.shape[1] ** 0.5))
+        rel = rel.reshape(-1, 1, side, side)
+        rel = F.interpolate(rel, size=x.shape[-2:], mode="bilinear", align_corners=False)
+    finally:
+        for h in hooks:
+            h.remove()
+        for b, f in zip(m.backbone.blocks, saved):
+            b.attn.fused_attn = f
+    return rel[:, 0].detach().cpu().numpy()
+
+
 @torch.no_grad()
 def occlusion(m: Net, x: torch.Tensor, patch: int = OCC_PATCH, stride: int = OCC_STRIDE,
               batch: int = 128) -> np.ndarray:
@@ -138,7 +181,17 @@ def occlusion(m: Net, x: torch.Tensor, patch: int = OCC_PATCH, stride: int = OCC
     return np.stack(out)
 
 
-METHODS = {"gradcam": gradcam, "occlusion": occlusion}
+METHODS = {"gradcam": gradcam, "chefer": chefer, "occlusion": occlusion}
+
+
+def methods_for(m: Net) -> list[str]:
+    """Grad-CAM em todos (no ViT ele costuma zerar: registrado como achado); Chefer só nos ViTs."""
+    return ["gradcam", "chefer", "occlusion"] if m.family == "vit" else ["gradcam", "occlusion"]
+
+
+def internal(m_family: str) -> str:
+    """Método interno (gradiente) usado nas comparações e figuras: Grad-CAM na CNN, Chefer no ViT."""
+    return "chefer" if m_family == "vit" else "gradcam"
 
 
 # ----------------------------------------------------------------- randomização (Adebayo)

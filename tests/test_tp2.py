@@ -211,10 +211,12 @@ def test_explain_end_to_end(world):
     assert {"comum_tep", "comum_sem_tep", "falso_negativo", "falso_positivo"} <= set(ex["group"])
     maps = np.load(out / "maps.npz")
     for k in ("cnn", "vit", "congelado"):
-        for meth in ("gradcam", "occlusion"):
+        for meth in ("gradcam", "occlusion", *(("chefer",) if k == "vit" else ())):
             a = maps[f"{k}__{meth}"]
             assert a.shape == (len(ex), *maps["images"].shape[1:]) and np.isfinite(a.astype(np.float32)).all()
-    assert np.abs(maps["vit__gradcam"].astype(np.float32)).sum() > 0      # gradiente chega aos patches
+    assert "cnn__chefer" not in maps.files
+    c = maps["vit__chefer"].astype(np.float32)
+    assert (c.max(axis=(1, 2)) == 1).all()                                  # relevância nos patches
     rnd = pd.read_csv(out / "randomization.csv")
     assert set(rnd["model"]) == {"cnn", "vit"} and rnd["step"].nunique() == 6
     assert len(pd.read_csv(out / "masking.csv")) == 3

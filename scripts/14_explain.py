@@ -32,7 +32,7 @@ import pandas as pd  # noqa: E402
 from pe_baseline.config import data_path, load_config, repo_path  # noqa: E402
 
 NICE = {"cnn": "Melhor CNN", "vit": "Melhor ViT", "congelado": "Congelado"}
-METHOD_NICE = {"gradcam": "Grad-CAM", "occlusion": "Oclusão"}
+METHOD_NICE = {"gradcam": "Grad-CAM", "chefer": "Chefer", "occlusion": "Oclusão"}
 
 
 def log(*a):
@@ -63,8 +63,12 @@ def predict_p(m, x, batch=64):
 
 
 def maps_for(m, x, method, batch=8):
+    """Mapas normalizados por exemplo (máximo |valor| = 1): a escala absoluta não entra em nenhuma
+    métrica (frações de massa, Spearman e SSIM são invariantes) e evita subfluxo no float16."""
     from pe_tp2.explain import METHODS
-    return np.concatenate([METHODS[method](m, x[i:i + batch]) for i in range(0, len(x), batch)])
+    a = np.concatenate([METHODS[method](m, x[i:i + batch]) for i in range(0, len(x), batch)]).astype(np.float32)
+    mx = np.abs(a).reshape(len(a), -1).max(1)
+    return a / np.where(mx > 0, mx, 1)[:, None, None]
 
 
 def masking_sample(idx_test, n_exams, max_slices, seed):
@@ -123,7 +127,7 @@ def cmd_run(a):
     maps = {"images": x_u8[:, 1]}
     for k, m in models.items():
         sel[f"p_{k}"] = predict_p(m, x)
-        for meth in X.METHODS:
+        for meth in X.methods_for(m):
             t1 = time.time()
             maps[f"{k}__{meth}"] = maps_for(m, x, meth).astype(np.float16)
             log(f"{k} {meth}: {time.time() - t1:.0f}s")
@@ -133,18 +137,22 @@ def cmd_run(a):
     # 3. atalhos e concordância
     bodies = np.stack([X.body_mask(im) for im in x_u8[:, 1]])
     rows, agree = [], []
+    intern = {k: X.internal(m.family) for k, m in models.items()}   # Grad-CAM (CNN) ou Chefer (ViT)
     for i in range(len(sel)):
-        for k in models:
-            for meth in X.METHODS:
+        for k, m in models.items():
+            for meth in X.methods_for(m):
+                a32 = maps[f"{k}__{meth}"][i].astype(np.float32)
                 rows.append({"example": i, "group": sel["group"].iloc[i], "model": k, "method": meth,
-                             **X.mass_fractions(maps[f"{k}__{meth}"][i].astype(np.float32), bodies[i])})
-            agree.append({"example": i, "kind": "entre métodos", "a": f"{k}__gradcam", "b": f"{k}__occlusion",
-                          "spearman": X.spearman(maps[f"{k}__gradcam"][i], maps[f"{k}__occlusion"][i])})
+                             "zero_map": bool(np.abs(a32).max() == 0),
+                             **X.mass_fractions(a32, bodies[i])})
+            a_, b_ = f"{k}__{intern[k]}", f"{k}__occlusion"
+            agree.append({"example": i, "kind": "entre métodos", "a": a_, "b": b_,
+                          "spearman": X.spearman(maps[a_][i], maps[b_][i])})
         ks = list(models)
         for u in range(len(ks)):
             for v in range(u + 1, len(ks)):
-                for meth in X.METHODS:
-                    a_, b_ = f"{ks[u]}__{meth}", f"{ks[v]}__{meth}"
+                for a_, b_ in ((f"{ks[u]}__{intern[ks[u]]}", f"{ks[v]}__{intern[ks[v]]}"),
+                               (f"{ks[u]}__occlusion", f"{ks[v]}__occlusion")):
                     agree.append({"example": i, "kind": "entre modelos", "a": a_, "b": b_,
                                   "spearman": X.spearman(maps[a_][i], maps[b_][i])})
     pd.DataFrame(rows).to_csv(out / "shortcut.csv", index=False)
@@ -157,7 +165,7 @@ def cmd_run(a):
         if k not in a.random_models:
             continue
         xc = x[common]
-        for meth in X.METHODS:
+        for meth in (X.internal(m.family), "occlusion"):
             ref = maps[f"{k}__{meth}"][common].astype(np.float32)
             for si, (stage, depth) in enumerate(X.cascade_stages(m)):
                 r = X.randomized(m, depth, seed=si)
@@ -219,7 +227,8 @@ def _grid(out, maps, ex, rows, path, title):
     import matplotlib.pyplot as plt
     keys = [k for k in maps.files if "__" in k]
     models = list(dict.fromkeys(k.split("__")[0] for k in keys))
-    cols = [(None, None)] + [(m, meth) for m in models for meth in ("gradcam", "occlusion")]
+    cols = [(None, None)] + [(m, meth) for m in models
+                             for meth in ("chefer" if f"{m}__chefer" in keys else "gradcam", "occlusion")]
     fig, axes = plt.subplots(len(rows), len(cols), figsize=(1.6 * len(cols), 1.7 * len(rows)), squeeze=False)
     for r, i in enumerate(rows):
         e = ex.iloc[i]
@@ -240,7 +249,7 @@ def _grid(out, maps, ex, rows, path, title):
             if r == 0:
                 ax.set_title("corte" if m is None else f"{NICE.get(m, m)}\n{METHOD_NICE[meth]}", fontsize=6)
     fig.suptitle(title, fontsize=8)
-    fig.tight_layout(pad=0.3)
+    fig.tight_layout(pad=0.3, rect=(0, 0, 1, 0.97))
     fig.savefig(path, dpi=200)
     plt.close(fig)
 
@@ -255,7 +264,7 @@ def figures(out):
     g = ex["group"].to_numpy()
     rows = list(np.flatnonzero(g == "comum_tep")[:4]) + list(np.flatnonzero(g == "comum_sem_tep")[:2])
     _grid(out, maps, ex, rows, out / "fig_xai_comum.png",
-          "Exemplos comuns (sorteio fixo): Grad-CAM (calor) e oclusão (vermelho = queda do logit)")
+          "Exemplos comuns (sorteio fixo): Grad-CAM/Chefer (calor) e oclusão (vermelho = queda do logit)")
     err = [i for src in ("vit", "cnn") for grp in ("falso_negativo", "falso_positivo")
            for i in np.flatnonzero((g == grp) & (ex["source"].to_numpy() == src))[:2]]
     if err:
@@ -267,7 +276,9 @@ def figures(out):
         fig, axes = plt.subplots(1, len(models), figsize=(3.5 * len(models), 2.7), sharey=True, squeeze=False)
         for ax, m in zip(axes[0], models):
             dm = r[r["model"] == m]
-            for meth, color in (("gradcam", "C0"), ("occlusion", "C3")):
+            for meth, color in (("gradcam", "C0"), ("chefer", "C2"), ("occlusion", "C3")):
+                if not (dm["method"] == meth).any():
+                    continue
                 for metric, ls in (("spearman_abs", "-"), ("ssim", "--")):
                     s = dm[dm["method"] == meth].groupby("step")[metric].agg(["mean", "std"])
                     ax.errorbar(s.index, s["mean"], yerr=s["std"], marker="o", ms=3, capsize=2, color=color,
