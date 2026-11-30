@@ -1,0 +1,15 @@
+{
+  "runs": {
+    "cnn": "/kaggle/input/datasets/jaumthelink/tp2-pesos-xai/ft_resnet50_cosine_strong_s0",
+    "vit": "/kaggle/input/datasets/jaumthelink/tp2-pesos-xai/ft_dinov2_s_llrd_strong_s0",
+    "congelado": "/kaggle/input/datasets/jaumthelink/tp2-pesos-xai/frozen_dinov2_s_s0"
+  },
+  "n_examples": 36,
+  "device": "cuda",
+  "minutes": 14.775592192014058,
+  "selection_seed": 2026,
+  "occlusion": [
+    32,
+    16
+  ]
+}

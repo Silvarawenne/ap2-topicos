@@ -245,7 +245,8 @@ def _grid(out, maps, ex, rows, path, title):
                 ax.set_ylabel(f"#{i} {lab}{src}", fontsize=6)
             else:
                 _overlay(ax, img, maps[f"{m}__{meth}"][i], signed=meth == "occlusion")
-                ax.set_xlabel(f"p={e[f'p_{m}']:.2f}", fontsize=6, labelpad=1)
+                ax.text(0.03, 0.97, f"p={e[f'p_{m}']:.2f}", transform=ax.transAxes, fontsize=6, va="top",
+                        color="white", bbox=dict(boxstyle="round,pad=0.15", fc="black", ec="none", alpha=0.6))
             if r == 0:
                 ax.set_title("corte" if m is None else f"{NICE.get(m, m)}\n{METHOD_NICE[meth]}", fontsize=6)
     fig.suptitle(title, fontsize=8)
@@ -273,14 +274,16 @@ def figures(out):
     if f.exists() and f.stat().st_size > 5:
         r = pd.read_csv(f)
         models = list(dict.fromkeys(r["model"]))
-        fig, axes = plt.subplots(1, len(models), figsize=(3.5 * len(models), 2.7), sharey=True, squeeze=False)
+        fig, axes = plt.subplots(1, len(models), figsize=(3.5 * len(models), 3.3), sharey=True, squeeze=False)
         for ax, m in zip(axes[0], models):
             dm = r[r["model"] == m]
             for meth, color in (("gradcam", "C0"), ("chefer", "C2"), ("occlusion", "C3")):
                 if not (dm["method"] == meth).any():
                     continue
                 for metric, ls in (("spearman_abs", "-"), ("ssim", "--")):
-                    s = dm[dm["method"] == meth].groupby("step")[metric].agg(["mean", "std"])
+                    # mapa randomizado constante (Grad-CAM todo zero) não tem ordenação: similaridade 0
+                    d = dm[dm["method"] == meth].assign(**{metric: lambda x: x[metric].fillna(0.0)})
+                    s = d.groupby("step")[metric].agg(["mean", "std"])
                     ax.errorbar(s.index, s["mean"], yerr=s["std"], marker="o", ms=3, capsize=2, color=color,
                                 ls=ls, label=f"{METHOD_NICE[meth]} · {'Spearman |mapa|' if ls == '-' else 'SSIM'}")
             st = dm.drop_duplicates("step").set_index("step")["stage"]
@@ -290,7 +293,8 @@ def figures(out):
             ax.axhline(0, color="gray", lw=0.5)
             ax.set_xlabel("randomizado até (cascata, do topo)", fontsize=7)
         axes[0, 0].set_ylabel("similaridade com o mapa original", fontsize=7)
-        axes[0, 0].legend(fontsize=6)
+        for ax in axes[0]:
+            ax.legend(fontsize=5.5, loc="upper center", bbox_to_anchor=(0.5, -0.38), ncol=2, frameon=False)
         fig.tight_layout()
         fig.savefig(out / "fig_xai_randomizacao.png", dpi=200)
         plt.close(fig)

@@ -17,3 +17,5 @@ features_full/
 *.npz
 *.npy
 kaggle_outputs/
+# mapas de explicabilidade (regeneram as figuras sem GPU)
+!results/tp2/xai/*.npz
