@@ -323,11 +323,19 @@ def test_find_slice_files_is_shallow_and_scoped(tmp_path):
     deep = tmp_path / "tp2-features-s2" / "a" / "b" / "c" / "d" / "e"
     deep.mkdir(parents=True)
     (deep / "slices_s02of10_c0000.parquet").write_bytes(b"x")             # fundo demais: ignorado
+    nested = tmp_path / "datasets" / "dono" / "tp2-features-s3" / "features_full" / "slices"   # montagem aninhada
+    nested.mkdir(parents=True)
+    (nested / "slices_s03of10_c0000.parquet").write_bytes(b"x")
+    too_deep = tmp_path / "a" / "b" / "c" / "tp2-features-s4" / "slices"                    # 3 níveis: ignorado
+    too_deep.mkdir(parents=True)
+    (too_deep / "slices_s04of10_c0000.parquet").write_bytes(b"x")
     comp = tmp_path / "rsna-str-pulmonary-embolism-detection" / "train" / "est" / "ser"
     comp.mkdir(parents=True)
     (comp / "slices_decoy.parquet").write_bytes(b"x")                      # fora do padrão: ignorado
     names = sorted(f.name for f in mod.find_slice_files([tmp_path]))
-    assert names == ["slices_s00of10_c0000.parquet", "slices_s01of10_c0000.parquet"]
+    assert names == ["slices_s00of10_c0000.parquet", "slices_s01of10_c0000.parquet",
+                     "slices_s03of10_c0000.parquet"]
+    assert len(mod.find_dataset_dirs([tmp_path])) == 4        # s0, s1, s2 (vazio de parquet útil) e s3
 
 
 def test_pooling_check_detects_max_shift():

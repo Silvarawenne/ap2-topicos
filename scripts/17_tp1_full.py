@@ -60,19 +60,29 @@ def log(msg):
     print(time.strftime("[%H:%M:%S] ") + msg, flush=True)
 
 
-def find_slice_files(roots, dataset_glob="tp2-features-*", max_depth=4) -> list[Path]:
-    """slices_*.parquet dentro dos datasets que casam com `dataset_glob`, com profundidade
-    limitada (sem os.walk e sem tocar nas pastas da competição)."""
-    files, seen = [], set()
+def find_dataset_dirs(roots, dataset_glob="tp2-features-*", max_depth=2) -> list[Path]:
+    """Pastas dos datasets: o Kaggle monta em /kaggle/input/<nome> ou um ou dois níveis abaixo
+    (ex.: /kaggle/input/datasets/<dono>/<nome>). Só olha nomes de pasta até `max_depth` níveis
+    (nunca desce nas pastas de exames da competição, com ~1,8 milhão de DICOMs)."""
+    dirs, seen = [], set()
     for root in roots:
-        for ds in sorted(Path(root).glob(dataset_glob)):
-            if not ds.is_dir():
-                continue
-            for depth in range(max_depth + 1):
-                for f in sorted(ds.glob("*/" * depth + "slices_*.parquet")):
-                    if f.name not in seen:             # o mesmo bloco anexado duas vezes
-                        seen.add(f.name)
-                        files.append(f)
+        for depth in range(max_depth + 1):
+            for d in sorted(Path(root).glob("*/" * depth + dataset_glob)):
+                if d.is_dir() and d.resolve() not in seen:
+                    seen.add(d.resolve())
+                    dirs.append(d)
+    return dirs
+
+
+def find_slice_files(roots, dataset_glob="tp2-features-*", max_depth=4) -> list[Path]:
+    """slices_*.parquet dentro desses datasets, com profundidade limitada (sem os.walk)."""
+    files, seen = [], set()
+    for ds in find_dataset_dirs(roots, dataset_glob):
+        for depth in range(max_depth + 1):
+            for f in sorted(ds.glob("*/" * depth + "slices_*.parquet")):
+                if f.name not in seen:                 # o mesmo bloco anexado duas vezes
+                    seen.add(f.name)
+                    files.append(f)
     return files
 
 
@@ -208,6 +218,8 @@ def main(argv=None):
     ap.add_argument("--config", default=None)
     ap.add_argument("--inputs", default=None, help="raiz com os datasets (padrão: PE_TP2_INPUTS ou tp2.inputs)")
     ap.add_argument("--dataset-glob", default="tp2-features-*", help="quais pastas de --inputs ler")
+    ap.add_argument("--expect-datasets", type=int, default=None,
+                    help="falha se o número de datasets encontrados for outro (no Kaggle: 10)")
     ap.add_argument("--out", default="tp1_full")
     ap.add_argument("--n-bootstrap", type=int, default=None)
     a = ap.parse_args(argv)
@@ -223,6 +235,12 @@ def main(argv=None):
     split = split[split["label3"] != "indeterminate"]           # sem verdade binária (regra do TP1)
     log("partição: " + ", ".join(f"{k}={v}" for k, v in split["split"].value_counts().sort_index().items()))
 
+    n_ds = len(find_dataset_dirs(roots, a.dataset_glob))
+    log(f"{n_ds} datasets '{a.dataset_glob}' em {roots}")
+    if a.expect_datasets is not None and n_ds != a.expect_datasets:
+        tree = {r: sorted(q.name for q in Path(r).iterdir())[:30] for r in roots if Path(r).is_dir()}
+        raise SystemExit(f"esperava {a.expect_datasets} datasets, achei {n_ds}: "
+                         f"{[str(d) for d in find_dataset_dirs(roots, a.dataset_glob)]} | conteúdo de {tree}")
     files = find_slice_files(roots, a.dataset_glob)
     if not files:
         raise SystemExit(f"nenhum slices_*.parquet em {roots} (padrão {a.dataset_glob})")
