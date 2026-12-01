@@ -435,21 +435,37 @@ def test_evaluate_regenerates_predictions_from_weights(world, tmp_path):
 
 def test_regen_report_flags_differences(tmp_path):
     import importlib.util
+    import json
     spec = importlib.util.spec_from_file_location("rep", ROOT / "scripts" / "19_regen_report.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     ref, reg = tmp_path / "ref", tmp_path / "reg"
     ref.mkdir()
     reg.mkdir()
-    cfgs = ["ft_a", "ft_b", "frozen_c"]
-    pd.DataFrame({"config": cfgs, "test_auc_mean": [0.8, 0.7, 0.6]}).to_csv(ref / "summary.csv", index=False)
-    pd.DataFrame({"config": cfgs, "ens_test_auc": [0.81, 0.71, 0.61]}).to_csv(ref / "ensemble.csv", index=False)
-    pd.DataFrame({"config": cfgs[:2], "test_auc_mean": [0.8001, 0.7002]}).to_csv(reg / "summary.csv", index=False)
-    pd.DataFrame({"config": cfgs[:2], "ens_test_auc": [0.8101, 0.7099]}).to_csv(reg / "ensemble.csv", index=False)
-    md, ok = mod.compare_tables(reg, ref, tol=0.005)
-    assert ok and "2 configurações comparadas" in md and "só nos resultados versionados" in md
-    pd.DataFrame({"config": cfgs[:2], "test_auc_mean": [0.8001, 0.75]}).to_csv(reg / "summary.csv", index=False)
-    md, ok = mod.compare_tables(reg, ref, tol=0.005)
-    assert not ok and "`ft_b`" in md                     # diferença de 0,05 é apontada
-    md, ok = mod.compare_tables(tmp_path / "vazio", ref, tol=0.005)
-    assert not ok and "não comparado" in md and "Nada foi comparado" in md   # ausentes: não finge que conferiu
+    runs = pd.DataFrame({"config": ["ft_a"] * 3 + ["ft_b"] * 3, "seed": [0, 1, 2] * 2,
+                         "test_auc": [.80, .81, .82, .70, .71, .72], "val_auc": [.85] * 6})
+    runs.to_csv(ref / "runs.csv", index=False)
+    pd.DataFrame({"config": ["ft_a", "ft_b"], "n_seeds": [3, 3], "test_auc_mean": [.81, .71]}).to_csv(ref / "summary.csv", index=False)
+    pd.DataFrame({"config": ["ft_a", "ft_b"], "ens_test_auc": [.82, .72]}).to_csv(ref / "ensemble.csv", index=False)
+    # regenerou só ft_a semente 0 (subconjunto válido) com diferença minúscula
+    runs.iloc[[0]].assign(test_auc=0.8004).to_csv(reg / "runs.csv", index=False)
+    pd.DataFrame({"config": ["ft_a"], "n_seeds": [1], "test_auc_mean": [0.8004]}).to_csv(reg / "summary.csv", index=False)
+    pd.DataFrame({"config": ["ft_a"], "ens_test_auc": [0.8004]}).to_csv(reg / "ensemble.csv", index=False)
+    lines, n, ok = mod.compare_tables(reg, ref, tol=0.005)
+    md = "\n".join(lines)
+    assert ok and n == 2 and "1 execuções" in md                    # só a execução em comum; médias NÃO comparadas (1 x 3 sementes)
+    assert "ft_a" not in md.split("mesmo nº de sementes nos dois lados:")[1].split("\n")[0]
+    runs.iloc[[0]].assign(test_auc=0.85).to_csv(reg / "runs.csv", index=False)       # diferença de 0,05
+    lines, n, ok = mod.compare_tables(reg, ref, tol=0.005)
+    assert not ok and "`ft_a` s0" in "\n".join(lines)
+    lines, n, ok = mod.compare_tables(tmp_path / "vazio", ref, tol=0.005)
+    assert n == 0 and "não comparado" in "\n".join(lines)          # arquivos ausentes: não finge que conferiu
+    # conferência por execução
+    (reg / "x").mkdir()
+    (reg / "x" / "regeneration_check.json").write_text(json.dumps({"n_exams": 5, "max_abs_diff": 0.02, "pearson": 0.99}))
+    lines, n, ok = mod.check_runs(reg, tol_score=0.01)
+    assert n == 1 and not ok and "`x`" in "\n".join(lines)
+    assert mod.check_runs(tmp_path / "vazio", 0.01)[1] == 0
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "19_regen_report.py"), "--regen", str(tmp_path / "vazio"),
+                        "--ref", str(ref)], capture_output=True, text=True)
+    assert r.returncode == 1 and "Nada foi comparado" in r.stdout    # nada comparado -> falha, não "ok"

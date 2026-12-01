@@ -409,14 +409,21 @@ python scripts/19_regen_report.py --regen regen/results/tp2 --ref results/tp2
 ```
 
 `evaluate` carrega cada `model.pt`/`head.pt` e refaz as predições de validação e teste (~530 mil cortes por
-execução); `19_regen_report.py` compara a AUC regenerada com a versionada e falha acima de 0,005. Como os
-pesos foram salvos em meia precisão, a diferença esperada é muito pequena, mas não zero.
-`--only` filtra execuções e `--max-exams` limita os exames (teste rápido). A grade de aumentos, o baseline
-clássico, os subgrupos e a explicabilidade são regenerados pelos passos 3 a 6 do mesmo notebook.
+execução, cerca de 15 min numa T4; ~10 h para as 42 execuções em sequência). `19_regen_report.py` confere
+(1) o escore de exame regenerado contra o `exam_test.csv` gravado no treino e (2) a AUC por execução contra
+`results/tp2/runs.csv`, e falha acima de 0,005 de AUC ou 0,01 de escore. Como os pesos foram salvos em meia
+precisão, a diferença é muito pequena, mas não zero (medido no Kaggle com pesos reais: diferença máxima do
+escore de exame de 0,0003 a 0,0007, correlação 0,9999995). `--only` filtra execuções e `--max-exams` limita os
+exames (teste rápido). A grade de aumentos, o baseline clássico, os subgrupos e a explicabilidade são
+regenerados pelos passos 3 a 6 do mesmo notebook.
+
+As **figuras** regeneradas mostram os mesmos painéis e as mesmas amostras, mas não são idênticas pixel a pixel
+ao PNG versionado: a fonte e a suavização dependem da versão do matplotlib (no Kaggle, diferença média de
+~8 em 255, inclusive no painel "Original", sem transformação).
 
 **Limites da reprodutibilidade, declarados:** a submissão tardia só pode ser refeita dentro do Kaggle
 (competição de código); o resultado do treino em GPU não é bit a bit determinístico, então um retreino
 dá números próximos, dentro da variação entre sementes, e não idênticos; e a regeneração a partir dos pesos
-foi testada com dados sintéticos (`tests/test_tp2.py`) e com um subconjunto dos pesos reais no Kaggle, mas
-não rodou as 42 execuções completas.
+foi testada com dados sintéticos (`tests/test_tp2.py`) e, no Kaggle, com 2 das 42 execuções (100 exames por
+partição), mais o baseline clássico completo. As 42 execuções completas não foram regeneradas.
 
