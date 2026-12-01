@@ -30,3 +30,8 @@ Comprovantes: `kaggle_late_submission.png` (modelo) e `kaggle_late_submission_tr
   0 violações de consistência; 0 exames sem predição; 0 cortes ilegíveis; 152.703 linhas; 19 min.
 * O baseline clássico do TP1 não foi submetido (exigiria refazer suas features a partir dos DICOMs
   dentro do notebook); ele é comparado só na partição por paciente.
+* **Conjunto de sementes é um fator à parte.** A submissão usa a média das 3 sementes, então a
+  pontuação oficial inclui o efeito do conjunto. Na nossa partição esse efeito é pequeno: a AUC do
+  conjunto é 0,829 contra 0,823 de uma semente em média (+0,006, IC 95% [+0,004; +0,008]; ver
+  `seed_ensemble.csv` e a última tabela de `tables.md`). Não há submissão de uma semente só, então
+  o efeito do conjunto não foi medido no teste oficial.

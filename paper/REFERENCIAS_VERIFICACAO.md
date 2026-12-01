@@ -25,7 +25,7 @@ Onde a lista completa de autores não foi confirmada, o `.bib` usa `and others` 
 | `zech2018` | *PLOS Medicine* 15(11), e1002683, 2018; DOI 10.1371/journal.pmed.1002683 | PMC6219764 | só o primeiro autor confirmado |
 | `degrave2021` | *Nature Machine Intelligence* 3, 610–619, 2021; DOI 10.1038/s42256-021-00338-7 | registros AHRQ/medRxiv e imprensa | página da Nature não aberta; só o sobrenome dos 3 autores visto |
 
-Total: 14 referências, todas em veículo com revisão por pares (cumpre ≥ 12, ≥ 8 revisadas).
+Total (lista original): 14 referências, todas em veículo com revisão por pares (cumpre ≥ 12, ≥ 8 revisadas).
 Obrigatórias do enunciado presentes: Menegola *et al.* (ISBI 2017) e Colak *et al.* (2021).
 
 ## O RadImageNet pode ter visto o RSNA PE?
@@ -51,3 +51,18 @@ nenhum trecho dos Métodos foi lido, e não conferimos de quais instituições v
 **A fazer antes de afirmar no artigo:** ler a seção de Métodos de Mei *et al.* e a lista de instituições
 contribuintes em Colak *et al.*. No artigo, escrever algo como "não há indicação de sobreposição" e não
 "não há sobreposição".
+
+## Adicionadas em 30/11/2026 (NÃO conferidas em fonte; conferir antes de entregar)
+
+Incluídas na redação do artigo a partir de conhecimento prévio, sem abrir a fonte nesta sessão.
+São trabalhos conhecidos, mas título, autores, páginas e DOI precisam ser abertos e confirmados.
+
+| Chave | Dados usados | Onde conferir |
+|---|---|---|
+| `chefer2021` | Chefer, Gur, Wolf; CVPR 2021, pp. 782–791 | openaccess.thecvf.com (CVPR 2021); arXiv:2012.09838 |
+| `raghu2019` | Raghu, Zhang, Kleinberg, Bengio; NeurIPS 2019, vol. 32 | papers.nips.cc; arXiv:1902.07208 |
+| `loshchilov2017` | Loshchilov, Hutter; SGDR; ICLR 2017; arXiv:1608.03983 | arXiv; openreview |
+| `dosovitskiy2021` | Dosovitskiy et al.; ICLR 2021; arXiv:2010.11929 | arXiv; openreview |
+| `sun2014` | Sun, Xu; IEEE Signal Processing Letters 21(11), 1389–1393, 2014; DOI 10.1109/LSP.2014.2337313 | IEEE Xplore pelo DOI |
+
+Total com estas: 19 referências, todas em veículo com revisão por pares.

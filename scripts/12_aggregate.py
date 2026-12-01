@@ -4,7 +4,8 @@
 
 Saídas em --out: runs.csv (uma linha por execução), summary.csv (média ± dp por configuração),
 ensemble.csv (AUC do conjunto de sementes com IC 95% por bootstrap de exames),
-comparisons.csv (DeLong + bootstrap pareado, Holm) e tables.md (as mesmas tabelas, legíveis).
+comparisons.csv (DeLong + bootstrap pareado, Holm; e a mesma comparação semente a semente),
+seed_ensemble.csv (ganho do conjunto de sementes sobre uma semente) e tables.md (as mesmas tabelas, legíveis).
 """
 from __future__ import annotations
 
@@ -33,11 +34,14 @@ def main():
     scores = A.exam_scores(runs, "test", t["topk"])
     ens = A.ensemble_table(scores, t["n_bootstrap"])
     comp = A.compare(scores, A.planned_comparisons(summ), t["n_bootstrap"])
+    seff = A.seed_ensemble_effect(scores, t["n_bootstrap"])
     runs.drop(columns="dir").to_csv(out / "runs.csv", index=False)
     summ.to_csv(out / "summary.csv")
     ens.to_csv(out / "ensemble.csv")
     comp.to_csv(out / "comparisons.csv", index=False)
-    md = A.markdown_tables(summ, ens, comp)
+    seff.to_csv(out / "seed_ensemble.csv")
+    md = A.markdown_tables(summ, ens, comp, seff)
+    sys.stdout.reconfigure(encoding="utf-8")
     (out / "tables.md").write_text(md, encoding="utf-8")
     print(md)
 
