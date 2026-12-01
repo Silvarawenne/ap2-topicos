@@ -1,0 +1,54 @@
+{
+  "model": "baseline trivial (DummyClassifier(strategy=\"prior\"))",
+  "prevalence_train": 0.3104693140794224,
+  "threshold_val_youden": null,
+  "n_exams": {
+    "train": 4986,
+    "val": 712,
+    "test": 1424
+  },
+  "val": {
+    "auc_roc": 0.5,
+    "auc_pr": 0.3103932584269663,
+    "sensitivity": 0.0,
+    "specificity": 1.0,
+    "balanced_acc": 0.5,
+    "f1": 0.0,
+    "threshold": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 221,
+    "tn": 491,
+    "n": 712,
+    "auc_roc_ci": [
+      0.5,
+      0.5
+    ],
+    "auc_pr_ci": [
+      0.2780547752808989,
+      0.34269662921348315
+    ]
+  },
+  "test": {
+    "auc_roc": 0.5,
+    "auc_pr": 0.3103932584269663,
+    "sensitivity": 0.0,
+    "specificity": 1.0,
+    "balanced_acc": 0.5,
+    "f1": 0.0,
+    "threshold": null,
+    "tp": 0,
+    "fp": 0,
+    "fn": 442,
+    "tn": 982,
+    "n": 1424,
+    "auc_roc_ci": [
+      0.5,
+      0.5
+    ],
+    "auc_pr_ci": [
+      0.28581460674157305,
+      0.33497191011235955
+    ]
+  }
+}

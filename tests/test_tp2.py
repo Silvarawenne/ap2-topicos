@@ -256,6 +256,113 @@ def test_aug_grid_script(tmp_path):
     assert out.exists() and out.stat().st_size > 5000
 
 
+def _run_tp1_full(world, tmp_path, split_file=None, extra=()):
+    root, cfg = world
+    cfg2 = {**cfg, "cv": {**cfg["cv"], "inner_folds": 2, "n_iter": 2, "n_jobs": 1, "n_bootstrap": 50}}
+    if split_file is not None:
+        cfg2["split"] = {**cfg["split"], "file": str(split_file)}
+    tmp_path.mkdir(exist_ok=True)
+    (tmp_path / "cfg.yaml").write_text(yaml.safe_dump(cfg2))
+    out = tmp_path / "out"
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "17_tp1_full.py"), "--config",
+                        str(tmp_path / "cfg.yaml"), "--inputs", str(root / "inputs"),
+                        "--dataset-glob", "shard*", "--out", str(out), *extra],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    return root, out
+
+
+def test_tp1_full_end_to_end(world, tmp_path):
+    import json
+    root, out = _run_tp1_full(world, tmp_path)
+    split = pd.read_csv(root / "split.csv")
+    split = split[split["label3"] != "indeterminate"]
+    for d in (out, out / "stride2", out / "trivial"):
+        te = pd.read_csv(d / "exam_test.csv")
+        va = pd.read_csv(d / "exam_val.csv")
+        assert list(te.columns) == ["StudyInstanceUID", "score", "pe"]
+        # as partições são exatamente as da partição fixa (sem indeterminados nem teste oficial)
+        assert set(te["StudyInstanceUID"]) == set(split.loc[split["split"] == "test", "StudyInstanceUID"])
+        assert set(va["StudyInstanceUID"]) == set(split.loc[split["split"] == "val", "StudyInstanceUID"])
+        assert te["score"].notna().all() and set(te["pe"]) <= {0, 1}
+        m = json.loads((d / "metrics.json").read_text())
+        assert 0 <= m["test"]["auc_roc"] <= 1
+        lo, hi = m["test"]["auc_roc_ci"]
+        assert lo <= hi
+        assert m["n_exams"]["test"] == len(te)
+    # baseline trivial: probabilidade constante = prevalência do treino, AUC 0,5, nunca prediz positivo
+    tr = pd.read_csv(out / "trivial" / "exam_test.csv")
+    assert tr["score"].nunique() == 1
+    mt = json.loads((out / "trivial" / "metrics.json").read_text())
+    assert mt["test"]["auc_roc"] == 0.5 and mt["test"]["sensitivity"] == 0.0
+    assert abs(tr["score"].iloc[0] - mt["prevalence_train"]) < 1e-9
+    # o modelo principal grava os dois limiares e os hiperparâmetros escolhidos no treino
+    m = json.loads((out / "metrics.json").read_text())
+    assert "threshold_val_youden" in m and "threshold_tp1_protocol" in m and "clf__C" in m["best_params"]
+    chk = pd.read_csv(out / "pooling_check.csv")
+    assert list(chk["stat"]) == ["mean", "std", "max", "p90"]
+    info = json.loads((out / "run_info.json").read_text())
+    assert info["n_exams_missing"] == 0 and info["n_slice_errors"] == 0
+
+
+def test_tp1_full_test_labels_do_not_change_the_model(world, tmp_path):
+    """Os escores de val e teste não dependem dos rótulos do teste (nada do teste entra no ajuste)."""
+    root, _ = world
+    sp = pd.read_csv(root / "split.csv")
+    t = sp["split"] == "test"
+    sp.loc[t, "pe"] = 1 - sp.loc[t, "pe"]                   # inverte SÓ os rótulos do teste
+    sp.to_csv(tmp_path / "split_flip.csv", index=False)
+    out1 = _run_tp1_full(world, tmp_path / "a")[1]
+    out2 = _run_tp1_full(world, tmp_path / "b", split_file=tmp_path / "split_flip.csv")[1]
+    a, b = pd.read_csv(out1 / "exam_test.csv"), pd.read_csv(out2 / "exam_test.csv")
+    assert np.allclose(a["score"].values, b["score"].values)
+    assert (a["pe"].values != b["pe"].values).all()          # só os rótulos mudaram
+    assert np.allclose(pd.read_csv(out1 / "exam_val.csv")["score"], pd.read_csv(out2 / "exam_val.csv")["score"])
+
+
+def test_find_slice_files_is_shallow_and_scoped(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("tp1_full", ROOT / "scripts" / "17_tp1_full.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    (tmp_path / "tp2-features-s0" / "features_full" / "slices").mkdir(parents=True)
+    (tmp_path / "tp2-features-s0" / "features_full" / "slices" / "slices_s00of10_c0000.parquet").write_bytes(b"x")
+    (tmp_path / "tp2-features-s1" / "slices").mkdir(parents=True)
+    (tmp_path / "tp2-features-s1" / "slices" / "slices_s01of10_c0000.parquet").write_bytes(b"x")
+    deep = tmp_path / "tp2-features-s2" / "a" / "b" / "c" / "d" / "e"
+    deep.mkdir(parents=True)
+    (deep / "slices_s02of10_c0000.parquet").write_bytes(b"x")             # fundo demais: ignorado
+    nested = tmp_path / "datasets" / "dono" / "tp2-features-s3" / "features_full" / "slices"   # montagem aninhada
+    nested.mkdir(parents=True)
+    (nested / "slices_s03of10_c0000.parquet").write_bytes(b"x")
+    too_deep = tmp_path / "a" / "b" / "c" / "tp2-features-s4" / "slices"                    # 3 níveis: ignorado
+    too_deep.mkdir(parents=True)
+    (too_deep / "slices_s04of10_c0000.parquet").write_bytes(b"x")
+    comp = tmp_path / "rsna-str-pulmonary-embolism-detection" / "train" / "est" / "ser"
+    comp.mkdir(parents=True)
+    (comp / "slices_decoy.parquet").write_bytes(b"x")                      # fora do padrão: ignorado
+    names = sorted(f.name for f in mod.find_slice_files([tmp_path]))
+    assert names == ["slices_s00of10_c0000.parquet", "slices_s01of10_c0000.parquet",
+                     "slices_s03of10_c0000.parquet"]
+    assert len(mod.find_dataset_dirs([tmp_path])) == 4        # s0, s1, s2 (vazio de parquet útil) e s3
+
+
+def test_pooling_check_detects_max_shift():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("tp1_full", ROOT / "scripts" / "17_tp1_full.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    rng = np.random.default_rng(0)
+    ids = [f"e{i}" for i in range(50)]
+    base = rng.normal(size=50)
+    cols = {f"int_x__{s}": base for s in ("mean", "std", "max", "p90")}
+    a, s = pd.DataFrame({"StudyInstanceUID": ids, **cols}), pd.DataFrame({"StudyInstanceUID": ids, **cols})
+    a["int_x__max"] = base + base.std()                  # só o máximo sobe, em 1 desvio padrão
+    chk = mod.pooling_check(a, s, ids).set_index("stat")
+    assert abs(chk.loc["max", "shift_median_sd"] - 1.0) < 1e-6
+    assert abs(chk.loc["mean", "shift_median_sd"]) < 1e-9
+
+
 def test_seed_ensemble_effect_and_per_seed_compare():
     from pe_tp2 import aggregate as A
     rng = np.random.default_rng(0)
