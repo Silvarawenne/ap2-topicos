@@ -123,7 +123,8 @@ def pooling_check(pa: pd.DataFrame, ps: pd.DataFrame, exam_ids) -> pd.DataFrame:
         cs = [c for c in a.columns if c.endswith(f"__{stat}") and c.startswith(FAMILY_PREFIXES)]
         sd = s[cs].std(ddof=0).replace(0, np.nan)
         shift = ((a[cs].mean() - s[cs].mean()) / sd).dropna()
-        corr = pd.Series({c: a[c].corr(s[c]) for c in cs}).dropna()
+        with np.errstate(invalid="ignore", divide="ignore"):       # características constantes -> NaN
+            corr = pd.Series({c: a[c].corr(s[c]) for c in cs}).dropna()
         rows.append({"stat": stat, "n_features": len(cs),
                      "shift_median_sd": shift.median(), "shift_p95_abs_sd": shift.abs().quantile(0.95),
                      "corr_median": corr.median(), "corr_min": corr.min()})
