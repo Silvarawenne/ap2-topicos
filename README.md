@@ -271,6 +271,19 @@ python scripts/03_run_experiments.py
 python scripts/04_make_figures.py --gallery
 ```
 
+### TP2: figura da grade de aumentos (CPU, sem baixar dados)
+
+Mostra cada transformação isolada, no valor máximo da política `strong`, e amostras aleatórias
+das políticas `main` e `strong`, sobre cortes reais de TC que já estão em
+`results/tp2/xai/maps.npz` (semente 2026; não altera `src/pe_tp2/augment.py`):
+
+```bash
+python scripts/15_aug_grid.py
+```
+
+A saída é `results/tp2/fig_aug_grid.png`. Opções: `--rows` (índices dos cortes; padrão `0 2 13`),
+`--samples` (amostras por política), `--out` e `--dpi`.
+
 ### Testes (sem os dados reais: geram DICOMs sintéticos)
 
 ```bash

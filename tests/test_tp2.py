@@ -245,3 +245,12 @@ def test_subgroups_analyze():
     c = comp.set_index("A").loc["central"]
     assert c["diff_ci_lo"] > 0 and c["p_holm"] <= 1
     assert "fabricante: GE" in r.index
+
+
+def test_aug_grid_script(tmp_path):
+    """A figura da grade de aumentos é gerada em CPU a partir dos cortes reais do repositório."""
+    out = tmp_path / "fig_aug_grid.png"
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "15_aug_grid.py"), "--out", str(out),
+                        "--dpi", "50"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert out.exists() and out.stat().st_size > 5000
