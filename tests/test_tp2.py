@@ -397,3 +397,37 @@ def test_tp1_vs_tp2_compare():
     assert r["diff"] > 0.1 and r["diff_ci_lo"] > 0 and r["delong_p"] < 1e-6 and r["n_exams"] == n
     with pytest.raises(SystemExit):                      # exames diferentes: nunca compara em silêncio
         mod.compare(strong, weak.iloc[:-5], n_boot=100)
+
+
+def test_evaluate_regenerates_predictions_from_weights(world, tmp_path):
+    """`evaluate` não treina: refaz val/test a partir de model.pt/head.pt e bate com o que o treino gravou."""
+    import json
+    root, _ = world
+    py, sc = sys.executable, str(ROOT / "scripts" / "10_tp2.py")
+    cfgp = str(root / "cfg.yaml")
+    for cmd in (["finetune", "--model", "resnet50", "--strategy", "cosine", "--seeds", "7", "--max-steps", "2"],
+                ["frozen", "--model", "resnet50", "--seeds", "7"]):
+        r = subprocess.run([py, sc, *cmd, "--config", cfgp, "--no-pretrained"], capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout[-1500:] + r.stderr[-1500:]
+    out = tmp_path / "regen"
+    r = subprocess.run([py, sc, "evaluate", "--weights", str(root / "runs"), "--only", "_s7", "--out", str(out),
+                        "--config", cfgp, "--no-pretrained"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    name = "ft_resnet50_cosine_main_s7"
+    assert (out / "frozen_resnet50_s7" / "exam_test.csv").exists()          # congelado: sonda + backbone
+    for f in ("exam_val.csv", "exam_test.csv", "metrics.json", "regeneration_check.json"):
+        assert (out / name / f).exists(), f
+    a = pd.read_csv(root / "runs" / name / "exam_test.csv").set_index("StudyInstanceUID")
+    b = pd.read_csv(out / name / "exam_test.csv").set_index("StudyInstanceUID")
+    assert set(a.index) == set(b.index) and (a["pe"] == b.loc[a.index, "pe"]).all()
+    chk = json.loads((out / name / "regeneration_check.json").read_text())
+    assert chk["n_exams"] == len(a) and chk["max_abs_diff"] < 0.02            # pesos salvos em fp16
+    m = json.loads((out / name / "metrics.json").read_text())
+    assert "test" in m and (m["regime"], m["strategy"], m["aug"], m["seed"]) == ("finetune", "cosine", "main", 7)
+    from pe_tp2 import aggregate as A                   # as saídas regeneradas entram no agregador das tabelas
+    runs = A.collect([out])
+    assert set(runs["config"]) == {"ft_resnet50_cosine_main", "frozen_resnet50"} and set(runs["seed"]) == {7}
+    # filtro que não casa com nada falha com mensagem clara, em vez de não fazer nada
+    bad = subprocess.run([py, sc, "evaluate", "--weights", str(root / "runs"), "--only", "inexistente",
+                          "--out", str(out), "--config", cfgp, "--no-pretrained"], capture_output=True, text=True)
+    assert bad.returncode != 0 and "nenhuma execução" in (bad.stderr + bad.stdout)
