@@ -270,6 +270,13 @@ def figures(out):
            for i in np.flatnonzero((g == grp) & (ex["source"].to_numpy() == src))[:2]]
     if err:
         _grid(out, maps, ex, err, out / "fig_xai_erros.png", "Erros de cada modelo (maior confiança no erro)")
+    # figura do artigo (regra fixa, sem escolher por aparência): 2 primeiros exemplos comuns com TEP,
+    # 1o falso negativo e 1o falso positivo do melhor ViT
+    src = ex["source"].to_numpy()
+    art = list(np.flatnonzero(g == "comum_tep")[:2])
+    art += [i for grp in ("falso_negativo", "falso_positivo") for i in np.flatnonzero((g == grp) & (src == "vit"))[:1]]
+    if len(art) == 4:
+        _grid(out, maps, ex, art, out / "fig_xai_artigo.png", "")
     f = out / "randomization.csv"
     if f.exists() and f.stat().st_size > 5:
         r = pd.read_csv(f)

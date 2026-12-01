@@ -352,3 +352,22 @@ def test_pooling_check_detects_max_shift():
     chk = mod.pooling_check(a, s, ids).set_index("stat")
     assert abs(chk.loc["max", "shift_median_sd"] - 1.0) < 1e-6
     assert abs(chk.loc["mean", "shift_median_sd"]) < 1e-9
+
+
+def test_seed_ensemble_effect_and_per_seed_compare():
+    from pe_tp2 import aggregate as A
+    rng = np.random.default_rng(0)
+    n = 300
+    y = (rng.random(n) < 0.4).astype(int)
+
+    def cfg(strength):
+        s = {f"s{k}": y * strength + rng.normal(0, 1, n) for k in range(3)}
+        df = pd.DataFrame({"pe": y, **s})
+        df["score"] = df[[f"s{k}" for k in range(3)]].mean(axis=1)
+        return df
+    scores = {"ft_a": cfg(1.0), "ft_b": cfg(0.3)}
+    eff = A.seed_ensemble_effect(scores, n_boot=50)
+    assert eff.loc["ft_a", "gain"] > 0 and eff.loc["ft_a", "gain_ci_lo"] > 0   # ruído independente
+    comp = A.compare(scores, [("a x b", "ft_a", "ft_b")], n_boot=50)
+    r = comp.iloc[0]
+    assert r["n_seed_pairs"] == 3 and r["n_seeds_same_sign_p05"] == 3 and r["diff_seed_min"] > 0
