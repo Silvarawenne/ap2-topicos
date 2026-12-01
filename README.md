@@ -10,6 +10,10 @@ foi feito para o TP2: a partição de avaliação é **fixa, por paciente, sobre
 completo**, e o mesmo pipeline roda na amostra (TP1) ou no conjunto completo (TP2) mudando
 apenas a configuração.
 
+**TP2 (transferência de aprendizado, aumento de dados e explicabilidade):** ver a seção 8 e o
+artigo em `paper/`. Redes pré-treinadas (CNN, ViT, DINOv2, RadImageNet) no treino oficial completo,
+avaliadas no mesmo teste do baseline clássico.
+
 ---
 
 ## 1. Dados
@@ -308,6 +312,10 @@ notebooks/                   EDA + notebooks prontos para o Kaggle
 splits/                      partição fixa + amostra do TP1 (versionadas)
 results/                     tabelas, figuras e RESULTS.md (versionados após a execução)
 tests/                       gerador de DICOM sintético + testes do pipeline
+src/pe_tp2/                  TP2: índice de cortes, dados 2.5D, modelos, treino, aumento, estatística, XAI
+scripts/10..19_*.py          TP2 (redes, submissão, tabelas, explicabilidade, subgrupos, regeneração)
+paper/                       artigo (IEEEtran, 4 páginas) e verificação das referências
+results/tp2/                 tabelas, figuras e comprovantes do TP2
 ```
 
 ## 7. Referências das decisões
@@ -324,3 +332,91 @@ tests/                       gerador de DICOM sintético + testes do pipeline
 - Youden W. J. Index for rating diagnostic tests. *Cancer*, 3(1), 1950.
 - Breiman L. Random forests. *Machine Learning*, 45, 2001. · Ke G. et al. LightGBM. *NeurIPS*, 2017.
 - Huang S.-C. et al. PENet: a scalable deep-learning model for automated diagnosis of pulmonary embolism using volumetric CT imaging. *npj Digital Medicine*, 3, 2020 (referência para a fase profunda do TP2).
+
+---
+
+## 8. TP2: transferência de aprendizado, aumento de dados e explicabilidade
+
+Artigo: `paper/main.tex` (IEEEtran, 4 páginas, PDF em `paper/main.pdf`). Números: `results/tp2/`.
+
+### 8.1 Caso de avaliação e dados
+
+- **Treino oficial completo**, sem amostragem: 7.279 exames, 1,75 milhão de cortes lidos. Os 157 exames
+  indeterminados (sem verdade binária) ficam fora, como no TP1: **4.986 de treino, 712 de validação e
+  1.424 de teste** (`splits/split_full_train.csv`, fixa e por exame; DICOMs anonimizados, então
+  exame = paciente, suposição declarada). Nenhum corte ilegível (`n_slice_errors = 0`).
+- **Teste oficial** (sem rótulos públicos): submissão tardia no Kaggle. DINOv2 ViT-S/14, ajuste fino com
+  LLRD e aumento forte, 3 sementes: **log loss ponderada privada 0,282**, contra **0,560** do baseline
+  trivial. Comprovantes: `results/tp2/kaggle_late_submission.md` e `*.png`.
+- **Métricas complementares** na partição por exame acima: AUC por exame, IC 95% por bootstrap de exames,
+  testes pareados de DeLong com correção de Holm. Época, hiperparâmetros e limiar vêm da validação.
+- **Baselines do TP1** retreinados no treino completo e avaliados no mesmo teste:
+  `results/tp2/tp1_full/` (clássico: AUC 0,626 [0,595; 0,658]; trivial: 0,500) e a comparação pareada
+  com o DINOv2 em `results/tp2/tp1_full/vs_tp2.csv`.
+
+### 8.2 Scripts e notebooks do TP2
+
+| Passo | Script / notebook | Saída |
+|---|---|---|
+| Extração completa (todos os cortes: características do TP1 e volume uint8 256 px) | `02_extract_features.py --full --shard i --n-shards 10`; `kaggle_tp2_01_extract_full.ipynb` | `slices_*.parquet`, `volumes_*.npz` (datasets `tp2-features-s0` … `s9`) |
+| Treino: congelado, ajuste fino (constante, cosseno, LLRD), aumento, 3 sementes | `10_tp2.py frozen`, `finetune`, `queue`; `kaggle_tp2_02_gpu*.ipynb` | `runs/<execução>/`: `model.pt` ou `head.pt`, `exam_{val,test}.csv`, `metrics.json` |
+| Tabelas, ICs, DeLong e bootstrap pareado | `12_aggregate.py` | `results/tp2/{summary,ensemble,comparisons,seed_ensemble}.csv`, `tables.md` |
+| Baseline clássico e trivial no treino completo | `17_tp1_full.py`; `kaggle_tp2_08_tp1_full.ipynb`; `18_tp1_vs_tp2.py` | `results/tp2/tp1_full/` |
+| Grade visual de aumentos | `15_aug_grid.py` | `results/tp2/fig_aug_grid.png` |
+| Explicabilidade (Grad-CAM, Chefer, oclusão, randomização, atalhos) | `14_explain.py`; `kaggle_tp2_06_xai.ipynb` | `results/tp2/xai/` |
+| Análise por subgrupo | `16_subgroups.py`; `kaggle_tp2_07_rotulos.ipynb` (gera `exam_labels.csv`, não versionado) | `results/tp2/subgrupos/` |
+| Submissão tardia (inferência a partir dos DICOMs, sem internet) | `13_kaggle_infer.py`, `11_submission.py`; `kaggle_tp2_03_sub_pacote.ipynb`, `04_submissao`, `05_trivial` | `submission.csv` no Kaggle |
+| **Regenerar tabelas e figuras a partir dos pesos** | `10_tp2.py evaluate`, `19_regen_report.py`; `kaggle_tp2_09_regenerar.ipynb` | `regen/` (ver 8.4) |
+
+Dependências com versões em `requirements.txt` (a parte de redes: `torch`, `torchvision`, `timm`);
+no Kaggle, o `run.json` de cada execução grava as versões efetivamente usadas. Sementes: 0, 1 e 2 em toda
+configuração; `seed: 42` na partição e no baseline clássico. Hardware: GPU T4 (2 por sessão), 2 a 4 h por
+execução de ajuste fino; a extração completa leva 4 a 6,5 h por parte, em CPU, com 10 partes.
+
+### 8.3 Pesos
+
+Os pesos treinados ficam em pastas `ft_<modelo>_<estratégia>_<aumento>_s<semente>/model.pt` (ajuste fino;
+`state_dict` em fp16) e `frozen_<modelo>_s<semente>/head.pt` (só a sonda linear: o backbone vem do timm,
+com o nome e a revisão registrados em `run.json`). Cada pasta traz também as predições de validação e teste.
+
+| Conjunto | Execuções | Onde |
+|---|---|---|
+| Sessões GPU A e B | 18: congelado DINOv2-S e DeiT-S; ajuste fino cosseno (DINOv2-S, DeiT-S), constante e LLRD (DINOv2-S), aumento principal | saída dos notebooks Kaggle `rawennedasilvaleite/tp2-gpu-a` e `tp2-gpu-b` |
+| Melhor modelo (DINOv2-S, LLRD, aumento forte, 3 sementes) | 3 | dataset Kaggle `tp2-pesos-dinov2-llrd-strong` (entrada da submissão tardia) |
+| Modelos da explicabilidade (ResNet-50 cosseno forte, DINOv2 LLRD forte, DINOv2 congelado) | 3 | dataset Kaggle `tp2-pesos-xai` |
+| Demais execuções (ResNet-50 e RadImageNet congelados e com ajuste fino; DINOv2 LLRD sem aumento e forte) | 24 | saídas dos notebooks de GPU do João Victor no Kaggle (a confirmar o nome dos datasets) |
+
+**Atenção para a entrega:** esses datasets e saídas de notebook são **privados** no Kaggle. O enunciado
+exige os pesos "disponibilizados por link": antes de entregar, o grupo deve torná-los públicos (ou copiá-los
+para um armazenamento com link público) e colocar os links nesta tabela. RadImageNet: pesos oficiais
+(espelho `Lab-Rasool/RadImageNet`, revisão fixa em `src/pe_tp2/models.py`).
+
+### 8.4 Regenerar tabelas e figuras a partir dos pesos, sem retreinar
+
+No Kaggle: `notebooks/kaggle_tp2_09_regenerar.ipynb`, com GPU, Internet ligada e como entradas os 10
+datasets `tp2-features-*` e os pesos. Fora do Kaggle, o equivalente é:
+
+```bash
+python scripts/10_tp2.py evaluate --weights <pastas com as execuções> --out regen/runs
+```
+
+```bash
+python scripts/12_aggregate.py --roots regen/runs --out regen/results/tp2
+```
+
+```bash
+python scripts/19_regen_report.py --regen regen/results/tp2 --ref results/tp2
+```
+
+`evaluate` carrega cada `model.pt`/`head.pt` e refaz as predições de validação e teste (~530 mil cortes por
+execução); `19_regen_report.py` compara a AUC regenerada com a versionada e falha acima de 0,005. Como os
+pesos foram salvos em meia precisão, a diferença esperada é muito pequena, mas não zero.
+`--only` filtra execuções e `--max-exams` limita os exames (teste rápido). A grade de aumentos, o baseline
+clássico, os subgrupos e a explicabilidade são regenerados pelos passos 3 a 6 do mesmo notebook.
+
+**Limites da reprodutibilidade, declarados:** a submissão tardia só pode ser refeita dentro do Kaggle
+(competição de código); o resultado do treino em GPU não é bit a bit determinístico, então um retreino
+dá números próximos, dentro da variação entre sementes, e não idênticos; e a regeneração a partir dos pesos
+foi testada com dados sintéticos (`tests/test_tp2.py`) e com um subconjunto dos pesos reais no Kaggle, mas
+não rodou as 42 execuções completas.
+
