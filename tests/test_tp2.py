@@ -431,3 +431,25 @@ def test_evaluate_regenerates_predictions_from_weights(world, tmp_path):
     bad = subprocess.run([py, sc, "evaluate", "--weights", str(root / "runs"), "--only", "inexistente",
                           "--out", str(out), "--config", cfgp, "--no-pretrained"], capture_output=True, text=True)
     assert bad.returncode != 0 and "nenhuma execução" in (bad.stderr + bad.stdout)
+
+
+def test_regen_report_flags_differences(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("rep", ROOT / "scripts" / "19_regen_report.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    ref, reg = tmp_path / "ref", tmp_path / "reg"
+    ref.mkdir()
+    reg.mkdir()
+    cfgs = ["ft_a", "ft_b", "frozen_c"]
+    pd.DataFrame({"config": cfgs, "test_auc_mean": [0.8, 0.7, 0.6]}).to_csv(ref / "summary.csv", index=False)
+    pd.DataFrame({"config": cfgs, "ens_test_auc": [0.81, 0.71, 0.61]}).to_csv(ref / "ensemble.csv", index=False)
+    pd.DataFrame({"config": cfgs[:2], "test_auc_mean": [0.8001, 0.7002]}).to_csv(reg / "summary.csv", index=False)
+    pd.DataFrame({"config": cfgs[:2], "ens_test_auc": [0.8101, 0.7099]}).to_csv(reg / "ensemble.csv", index=False)
+    md, ok = mod.compare_tables(reg, ref, tol=0.005)
+    assert ok and "2 configurações comparadas" in md and "só nos resultados versionados" in md
+    pd.DataFrame({"config": cfgs[:2], "test_auc_mean": [0.8001, 0.75]}).to_csv(reg / "summary.csv", index=False)
+    md, ok = mod.compare_tables(reg, ref, tol=0.005)
+    assert not ok and "`ft_b`" in md                     # diferença de 0,05 é apontada
+    md, ok = mod.compare_tables(tmp_path / "vazio", ref, tol=0.005)
+    assert not ok and "não comparado" in md and "Nada foi comparado" in md   # ausentes: não finge que conferiu
