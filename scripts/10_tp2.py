@@ -6,6 +6,11 @@
   python scripts/10_tp2.py finetune --model resnet50 --strategy cosine --aug main --seeds 0 1 2
 
   python scripts/10_tp2.py queue --jobs frozen:resnet50 ft:resnet50:cosine:main:0 ...
+  python scripts/10_tp2.py evaluate --weights <pasta com execuções> [--only llrd] [--out regen/runs]
+
+`evaluate` NÃO treina: carrega model.pt (ajuste fino) ou head.pt (sonda linear sobre o backbone
+congelado) de cada execução e refaz as predições de validação e teste (mesmo formato e mesmas
+colunas de `finetune`/`frozen`); se a pasta dos pesos trouxer o exam_test.csv original, compara.
 
 `queue` (e `finetune` com várias sementes) roda uma tarefa por GPU ao mesmo tempo (Kaggle T4 x2:
 duas em paralelo; a próxima entra assim que uma GPU libera). Log de cada tarefa em <out>/logs/.
@@ -36,7 +41,7 @@ def tp2_cfg(args):
     cfg = load_config(args.config)
     t = cfg["tp2"]
     t["inputs"] = os.environ.get("PE_TP2_INPUTS", t["inputs"])
-    t["out_dir"] = os.environ.get("PE_TP2_OUT", t["out_dir"])
+    t["out_dir"] = getattr(args, "out", None) or os.environ.get("PE_TP2_OUT", t["out_dir"])
     for k in ("epochs", "batch_size", "num_workers", "max_steps", "neg_ratio"):
         v = getattr(args, k, None)
         if v is not None:
@@ -452,9 +457,85 @@ def cmd_finetune(args):
     run_queue(args, [f"ft:{args.model}:{args.strategy}:{args.aug}:{s}" for s in seeds])
 
 
+def find_weight_dirs(roots, only=None, max_depth: int = 4) -> list[Path]:
+    """Pastas de execução (com model.pt ou head.pt) sob `roots`, busca rasa e sem repetir nomes."""
+    found, seen = [], set()
+    for root in roots:
+        root = Path(root)
+        for depth in range(max_depth + 1):
+            for f in sorted(list(root.glob("*/" * depth + "model.pt")) + list(root.glob("*/" * depth + "head.pt"))):
+                d = f.parent
+                if d.name in seen or (only and not any(o in d.name for o in only)):
+                    continue
+                seen.add(d.name)
+                found.append(d)
+    return found
+
+
+def cmd_evaluate(args):
+    """Regenera val/test a partir dos pesos salvos, sem treinar (enunciado, Seção 7)."""
+    import torch
+    from pe_tp2.engine import device, embed_splits, predict, probe_predict
+    from pe_tp2.models import Net
+    cfg, t = tp2_cfg(args)
+    idx = get_index(cfg, t)
+    if args.max_exams:                                   # só para teste rápido: primeiros N exames por partição
+        keep = set()
+        for sp in ("val", "test"):
+            keep |= set(sorted(idx.loc[idx["split"] == sp, "StudyInstanceUID"].unique())[:args.max_exams])
+        idx = idx[(~idx["split"].isin(["val", "test"])) | idx["StudyInstanceUID"].isin(keep)]
+    dirs = find_weight_dirs(args.weights, args.only)
+    if not dirs:
+        raise SystemExit(f"nenhuma execução com model.pt/head.pt em {args.weights} (filtro {args.only})")
+    print(f"{len(dirs)} execuções: {[d.name for d in dirs]}", flush=True)
+    dev = device()
+    splits = ["val", "test"]
+    k = f"top{t['topk']}"
+    for d in dirs:
+        t0 = time.time()
+        out = out_dir(t, d.name)
+        if (d / "model.pt").exists():                    # ajuste fino
+            ck = torch.load(d / "model.pt", map_location="cpu")
+            model = Net(ck["model"], pretrained=False).to(dev)
+            model.load_state_dict(ck["state_dict"])
+            if model.family == "cnn":
+                model = model.to(memory_format=torch.channels_last)
+            preds = {s: predict(model, idx[idx["split"] == s], t["eval_batch_size"], t["num_workers"], t["offset"])
+                     for s in splits}
+            regime = "finetune"
+        else:                                            # congelado: backbone pré-treinado + sonda salva
+            ck = torch.load(d / "head.pt", map_location="cpu")
+            model = Net(ck["model"], pretrained=not args.no_pretrained).to(dev)
+            emb = embed_splits(model, idx, t, splits)
+            w, b = ck["head_w"].float(), ck["head_b"].float()
+            preds = {s: probe_predict(emb[s], w, b) for s in splits}
+            regime = "frozen"
+        seed = int(d.name.rsplit("_s", 1)[1])
+        meta = {"regime": regime, "model": ck["model"], "seed": seed}
+        if regime == "finetune":                         # ft_<modelo>_<estratégia>_<aumento>_s<semente>
+            strategy, aug = d.name[len(f"ft_{ck['model']}_"):].rsplit("_s", 1)[0].split("_")
+            meta.update(strategy=strategy, aug=aug)
+        extra = {**meta, "regenerated_from": str(d), "eval_seconds": time.time() - t0,
+                 "max_exams": args.max_exams, **env_info()}
+        m = save_eval(out, idx, t, preds, extra)
+        (out / "run.json").write_text(json.dumps(extra, indent=2, default=float))
+        msg = f"{d.name}: AUC val {m['val']['auc_roc']:.4f} | teste {m['test']['auc_roc']:.4f}"
+        orig = d / "exam_test.csv"
+        if orig.exists():                                # confere com as predições gravadas no treino
+            a = pd.read_csv(orig).set_index("StudyInstanceUID")[k]
+            b_ = pd.read_csv(out / "exam_test.csv").set_index("StudyInstanceUID")[k]
+            common = a.index.intersection(b_.index)
+            diff = (a.loc[common] - b_.loc[common]).abs()
+            chk = {"n_exams": int(len(common)), "max_abs_diff": float(diff.max()), "mean_abs_diff": float(diff.mean()),
+                   "pearson": float(np.corrcoef(a.loc[common], b_.loc[common])[0, 1]) if len(common) > 2 else None}
+            (out / "regeneration_check.json").write_text(json.dumps(chk, indent=2))
+            msg += f" | vs original: máx |Δ|={chk['max_abs_diff']:.4f}, r={chk['pearson']}"
+        print(msg, flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["counts", "bench", "frozen", "finetune", "queue"])
+    ap.add_argument("cmd", choices=["counts", "bench", "frozen", "finetune", "queue", "evaluate"])
     ap.add_argument("--config", default=None)
     ap.add_argument("--model", default="resnet50")
     ap.add_argument("--models", nargs="+", default=["resnet50", "deit_s", "dinov2_s"])
@@ -473,9 +554,13 @@ def main():
                     help="queue: não começa tarefa que não caiba e encerra as em curso nesse limite (0 = sem)")
     ap.add_argument("--jobs", nargs="+", default=[], help="queue: frozen:MODELO | ft:MODELO:ESTRAT:AUG:SEMENTE")
     ap.add_argument("--no-pretrained", action="store_true", help="só para testes sem internet")
+    ap.add_argument("--weights", nargs="+", default=[], help="evaluate: pastas com as execuções (model.pt/head.pt)")
+    ap.add_argument("--only", nargs="+", default=None, help="evaluate: só execuções cujo nome contém algum destes textos")
+    ap.add_argument("--max-exams", type=int, default=None, help="evaluate: limita exames por partição (teste rápido)")
+    ap.add_argument("--out", default=None, help="evaluate: pasta de saída (padrão: tp2.out_dir ou PE_TP2_OUT)")
     args = ap.parse_args()
     {"counts": cmd_counts, "bench": cmd_bench, "frozen": cmd_frozen, "finetune": cmd_finetune,
-     "queue": cmd_queue}[args.cmd](args)
+     "queue": cmd_queue, "evaluate": cmd_evaluate}[args.cmd](args)
 
 
 if __name__ == "__main__":

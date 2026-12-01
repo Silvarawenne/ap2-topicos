@@ -247,6 +247,122 @@ def test_subgroups_analyze():
     assert "fabricante: GE" in r.index
 
 
+def test_aug_grid_script(tmp_path):
+    """A figura da grade de aumentos é gerada em CPU a partir dos cortes reais do repositório."""
+    out = tmp_path / "fig_aug_grid.png"
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "15_aug_grid.py"), "--out", str(out),
+                        "--dpi", "50"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert out.exists() and out.stat().st_size > 5000
+
+
+def _run_tp1_full(world, tmp_path, split_file=None, extra=()):
+    root, cfg = world
+    cfg2 = {**cfg, "cv": {**cfg["cv"], "inner_folds": 2, "n_iter": 2, "n_jobs": 1, "n_bootstrap": 50}}
+    if split_file is not None:
+        cfg2["split"] = {**cfg["split"], "file": str(split_file)}
+    tmp_path.mkdir(exist_ok=True)
+    (tmp_path / "cfg.yaml").write_text(yaml.safe_dump(cfg2))
+    out = tmp_path / "out"
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "17_tp1_full.py"), "--config",
+                        str(tmp_path / "cfg.yaml"), "--inputs", str(root / "inputs"),
+                        "--dataset-glob", "shard*", "--out", str(out), *extra],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-3000:]
+    return root, out
+
+
+def test_tp1_full_end_to_end(world, tmp_path):
+    import json
+    root, out = _run_tp1_full(world, tmp_path)
+    split = pd.read_csv(root / "split.csv")
+    split = split[split["label3"] != "indeterminate"]
+    for d in (out, out / "stride2", out / "trivial"):
+        te = pd.read_csv(d / "exam_test.csv")
+        va = pd.read_csv(d / "exam_val.csv")
+        assert list(te.columns) == ["StudyInstanceUID", "score", "pe"]
+        # as partições são exatamente as da partição fixa (sem indeterminados nem teste oficial)
+        assert set(te["StudyInstanceUID"]) == set(split.loc[split["split"] == "test", "StudyInstanceUID"])
+        assert set(va["StudyInstanceUID"]) == set(split.loc[split["split"] == "val", "StudyInstanceUID"])
+        assert te["score"].notna().all() and set(te["pe"]) <= {0, 1}
+        m = json.loads((d / "metrics.json").read_text())
+        assert 0 <= m["test"]["auc_roc"] <= 1
+        lo, hi = m["test"]["auc_roc_ci"]
+        assert lo <= hi
+        assert m["n_exams"]["test"] == len(te)
+    # baseline trivial: probabilidade constante = prevalência do treino, AUC 0,5, nunca prediz positivo
+    tr = pd.read_csv(out / "trivial" / "exam_test.csv")
+    assert tr["score"].nunique() == 1
+    mt = json.loads((out / "trivial" / "metrics.json").read_text())
+    assert mt["test"]["auc_roc"] == 0.5 and mt["test"]["sensitivity"] == 0.0
+    assert abs(tr["score"].iloc[0] - mt["prevalence_train"]) < 1e-9
+    # o modelo principal grava os dois limiares e os hiperparâmetros escolhidos no treino
+    m = json.loads((out / "metrics.json").read_text())
+    assert "threshold_val_youden" in m and "threshold_tp1_protocol" in m and "clf__C" in m["best_params"]
+    chk = pd.read_csv(out / "pooling_check.csv")
+    assert list(chk["stat"]) == ["mean", "std", "max", "p90"]
+    info = json.loads((out / "run_info.json").read_text())
+    assert info["n_exams_missing"] == 0 and info["n_slice_errors"] == 0
+
+
+def test_tp1_full_test_labels_do_not_change_the_model(world, tmp_path):
+    """Os escores de val e teste não dependem dos rótulos do teste (nada do teste entra no ajuste)."""
+    root, _ = world
+    sp = pd.read_csv(root / "split.csv")
+    t = sp["split"] == "test"
+    sp.loc[t, "pe"] = 1 - sp.loc[t, "pe"]                   # inverte SÓ os rótulos do teste
+    sp.to_csv(tmp_path / "split_flip.csv", index=False)
+    out1 = _run_tp1_full(world, tmp_path / "a")[1]
+    out2 = _run_tp1_full(world, tmp_path / "b", split_file=tmp_path / "split_flip.csv")[1]
+    a, b = pd.read_csv(out1 / "exam_test.csv"), pd.read_csv(out2 / "exam_test.csv")
+    assert np.allclose(a["score"].values, b["score"].values)
+    assert (a["pe"].values != b["pe"].values).all()          # só os rótulos mudaram
+    assert np.allclose(pd.read_csv(out1 / "exam_val.csv")["score"], pd.read_csv(out2 / "exam_val.csv")["score"])
+
+
+def test_find_slice_files_is_shallow_and_scoped(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("tp1_full", ROOT / "scripts" / "17_tp1_full.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    (tmp_path / "tp2-features-s0" / "features_full" / "slices").mkdir(parents=True)
+    (tmp_path / "tp2-features-s0" / "features_full" / "slices" / "slices_s00of10_c0000.parquet").write_bytes(b"x")
+    (tmp_path / "tp2-features-s1" / "slices").mkdir(parents=True)
+    (tmp_path / "tp2-features-s1" / "slices" / "slices_s01of10_c0000.parquet").write_bytes(b"x")
+    deep = tmp_path / "tp2-features-s2" / "a" / "b" / "c" / "d" / "e"
+    deep.mkdir(parents=True)
+    (deep / "slices_s02of10_c0000.parquet").write_bytes(b"x")             # fundo demais: ignorado
+    nested = tmp_path / "datasets" / "dono" / "tp2-features-s3" / "features_full" / "slices"   # montagem aninhada
+    nested.mkdir(parents=True)
+    (nested / "slices_s03of10_c0000.parquet").write_bytes(b"x")
+    too_deep = tmp_path / "a" / "b" / "c" / "tp2-features-s4" / "slices"                    # 3 níveis: ignorado
+    too_deep.mkdir(parents=True)
+    (too_deep / "slices_s04of10_c0000.parquet").write_bytes(b"x")
+    comp = tmp_path / "rsna-str-pulmonary-embolism-detection" / "train" / "est" / "ser"
+    comp.mkdir(parents=True)
+    (comp / "slices_decoy.parquet").write_bytes(b"x")                      # fora do padrão: ignorado
+    names = sorted(f.name for f in mod.find_slice_files([tmp_path]))
+    assert names == ["slices_s00of10_c0000.parquet", "slices_s01of10_c0000.parquet",
+                     "slices_s03of10_c0000.parquet"]
+    assert len(mod.find_dataset_dirs([tmp_path])) == 4        # s0, s1, s2 (vazio de parquet útil) e s3
+
+
+def test_pooling_check_detects_max_shift():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("tp1_full", ROOT / "scripts" / "17_tp1_full.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    rng = np.random.default_rng(0)
+    ids = [f"e{i}" for i in range(50)]
+    base = rng.normal(size=50)
+    cols = {f"int_x__{s}": base for s in ("mean", "std", "max", "p90")}
+    a, s = pd.DataFrame({"StudyInstanceUID": ids, **cols}), pd.DataFrame({"StudyInstanceUID": ids, **cols})
+    a["int_x__max"] = base + base.std()                  # só o máximo sobe, em 1 desvio padrão
+    chk = mod.pooling_check(a, s, ids).set_index("stat")
+    assert abs(chk.loc["max", "shift_median_sd"] - 1.0) < 1e-6
+    assert abs(chk.loc["mean", "shift_median_sd"]) < 1e-9
+
+
 def test_seed_ensemble_effect_and_per_seed_compare():
     from pe_tp2 import aggregate as A
     rng = np.random.default_rng(0)
@@ -264,3 +380,92 @@ def test_seed_ensemble_effect_and_per_seed_compare():
     comp = A.compare(scores, [("a x b", "ft_a", "ft_b")], n_boot=50)
     r = comp.iloc[0]
     assert r["n_seed_pairs"] == 3 and r["n_seeds_same_sign_p05"] == 3 and r["diff_seed_min"] > 0
+
+
+def test_tp1_vs_tp2_compare():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("vs", ROOT / "scripts" / "18_tp1_vs_tp2.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    rng = np.random.default_rng(1)
+    n = 400
+    y = (rng.random(n) < 0.35).astype(int)
+    idx = pd.Index([f"e{i}" for i in range(n)], name="StudyInstanceUID")
+    strong = pd.DataFrame({"score": y * 1.5 + rng.normal(size=n), "pe": y}, index=idx)
+    weak = pd.DataFrame({"score": y * 0.3 + rng.normal(size=n), "pe": y}, index=idx)
+    r = mod.compare(strong, weak, n_boot=100)
+    assert r["diff"] > 0.1 and r["diff_ci_lo"] > 0 and r["delong_p"] < 1e-6 and r["n_exams"] == n
+    with pytest.raises(SystemExit):                      # exames diferentes: nunca compara em silêncio
+        mod.compare(strong, weak.iloc[:-5], n_boot=100)
+
+
+def test_evaluate_regenerates_predictions_from_weights(world, tmp_path):
+    """`evaluate` não treina: refaz val/test a partir de model.pt/head.pt e bate com o que o treino gravou."""
+    import json
+    root, _ = world
+    py, sc = sys.executable, str(ROOT / "scripts" / "10_tp2.py")
+    cfgp = str(root / "cfg.yaml")
+    for cmd in (["finetune", "--model", "resnet50", "--strategy", "cosine", "--seeds", "7", "--max-steps", "2"],
+                ["frozen", "--model", "resnet50", "--seeds", "7"]):
+        r = subprocess.run([py, sc, *cmd, "--config", cfgp, "--no-pretrained"], capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout[-1500:] + r.stderr[-1500:]
+    out = tmp_path / "regen"
+    r = subprocess.run([py, sc, "evaluate", "--weights", str(root / "runs"), "--only", "_s7", "--out", str(out),
+                        "--config", cfgp, "--no-pretrained"], capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    name = "ft_resnet50_cosine_main_s7"
+    assert (out / "frozen_resnet50_s7" / "exam_test.csv").exists()          # congelado: sonda + backbone
+    for f in ("exam_val.csv", "exam_test.csv", "metrics.json", "regeneration_check.json"):
+        assert (out / name / f).exists(), f
+    a = pd.read_csv(root / "runs" / name / "exam_test.csv").set_index("StudyInstanceUID")
+    b = pd.read_csv(out / name / "exam_test.csv").set_index("StudyInstanceUID")
+    assert set(a.index) == set(b.index) and (a["pe"] == b.loc[a.index, "pe"]).all()
+    chk = json.loads((out / name / "regeneration_check.json").read_text())
+    assert chk["n_exams"] == len(a) and chk["max_abs_diff"] < 0.02            # pesos salvos em fp16
+    m = json.loads((out / name / "metrics.json").read_text())
+    assert "test" in m and (m["regime"], m["strategy"], m["aug"], m["seed"]) == ("finetune", "cosine", "main", 7)
+    from pe_tp2 import aggregate as A                   # as saídas regeneradas entram no agregador das tabelas
+    runs = A.collect([out])
+    assert set(runs["config"]) == {"ft_resnet50_cosine_main", "frozen_resnet50"} and set(runs["seed"]) == {7}
+    # filtro que não casa com nada falha com mensagem clara, em vez de não fazer nada
+    bad = subprocess.run([py, sc, "evaluate", "--weights", str(root / "runs"), "--only", "inexistente",
+                          "--out", str(out), "--config", cfgp, "--no-pretrained"], capture_output=True, text=True)
+    assert bad.returncode != 0 and "nenhuma execução" in (bad.stderr + bad.stdout)
+
+
+def test_regen_report_flags_differences(tmp_path):
+    import importlib.util
+    import json
+    spec = importlib.util.spec_from_file_location("rep", ROOT / "scripts" / "19_regen_report.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    ref, reg = tmp_path / "ref", tmp_path / "reg"
+    ref.mkdir()
+    reg.mkdir()
+    runs = pd.DataFrame({"config": ["ft_a"] * 3 + ["ft_b"] * 3, "seed": [0, 1, 2] * 2,
+                         "test_auc": [.80, .81, .82, .70, .71, .72], "val_auc": [.85] * 6})
+    runs.to_csv(ref / "runs.csv", index=False)
+    pd.DataFrame({"config": ["ft_a", "ft_b"], "n_seeds": [3, 3], "test_auc_mean": [.81, .71]}).to_csv(ref / "summary.csv", index=False)
+    pd.DataFrame({"config": ["ft_a", "ft_b"], "ens_test_auc": [.82, .72]}).to_csv(ref / "ensemble.csv", index=False)
+    # regenerou só ft_a semente 0 (subconjunto válido) com diferença minúscula
+    runs.iloc[[0]].assign(test_auc=0.8004).to_csv(reg / "runs.csv", index=False)
+    pd.DataFrame({"config": ["ft_a"], "n_seeds": [1], "test_auc_mean": [0.8004]}).to_csv(reg / "summary.csv", index=False)
+    pd.DataFrame({"config": ["ft_a"], "ens_test_auc": [0.8004]}).to_csv(reg / "ensemble.csv", index=False)
+    lines, n, ok = mod.compare_tables(reg, ref, tol=0.005)
+    md = "\n".join(lines)
+    assert ok and n == 2 and "1 execuções" in md                    # só a execução em comum; médias NÃO comparadas (1 x 3 sementes)
+    assert "ft_a" not in md.split("mesmo nº de sementes nos dois lados:")[1].split("\n")[0]
+    runs.iloc[[0]].assign(test_auc=0.85).to_csv(reg / "runs.csv", index=False)       # diferença de 0,05
+    lines, n, ok = mod.compare_tables(reg, ref, tol=0.005)
+    assert not ok and "`ft_a` s0" in "\n".join(lines)
+    lines, n, ok = mod.compare_tables(tmp_path / "vazio", ref, tol=0.005)
+    assert n == 0 and "não comparado" in "\n".join(lines)          # arquivos ausentes: não finge que conferiu
+    # conferência por execução
+    (reg / "x").mkdir()
+    (reg / "x" / "regeneration_check.json").write_text(json.dumps({"n_exams": 5, "max_abs_diff": 0.02, "pearson": 0.99}))
+    lines, n, ok = mod.check_runs(reg, tol_score=0.01)
+    assert n == 1 and not ok and "`x`" in "\n".join(lines)
+    assert mod.check_runs(tmp_path / "vazio", 0.01)[1] == 0
+    r = subprocess.run([sys.executable, str(ROOT / "scripts" / "19_regen_report.py"), "--regen", str(tmp_path / "vazio"),
+                        "--ref", str(ref)], capture_output=True, text=True)
+    assert r.returncode == 1 and "Nada foi comparado" in r.stdout    # nada comparado -> falha, não "ok"

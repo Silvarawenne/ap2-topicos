@@ -1,0 +1,2 @@
+tp2_runs,n_exams,auc_tp2,auc_classical,diff,diff_ci_lo,diff_ci_hi,delong_z,delong_p
+ft_dinov2_s_llrd_main_s0;ft_dinov2_s_llrd_main_s1;ft_dinov2_s_llrd_main_s2,1424,0.8274967514814167,0.6258582079236207,0.20163854355779598,0.16452861740647104,0.2379364747366574,11.167223871376098,5.899601051131849e-29
