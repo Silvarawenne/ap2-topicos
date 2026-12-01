@@ -380,3 +380,20 @@ def test_seed_ensemble_effect_and_per_seed_compare():
     comp = A.compare(scores, [("a x b", "ft_a", "ft_b")], n_boot=50)
     r = comp.iloc[0]
     assert r["n_seed_pairs"] == 3 and r["n_seeds_same_sign_p05"] == 3 and r["diff_seed_min"] > 0
+
+
+def test_tp1_vs_tp2_compare():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("vs", ROOT / "scripts" / "18_tp1_vs_tp2.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    rng = np.random.default_rng(1)
+    n = 400
+    y = (rng.random(n) < 0.35).astype(int)
+    idx = pd.Index([f"e{i}" for i in range(n)], name="StudyInstanceUID")
+    strong = pd.DataFrame({"score": y * 1.5 + rng.normal(size=n), "pe": y}, index=idx)
+    weak = pd.DataFrame({"score": y * 0.3 + rng.normal(size=n), "pe": y}, index=idx)
+    r = mod.compare(strong, weak, n_boot=100)
+    assert r["diff"] > 0.1 and r["diff_ci_lo"] > 0 and r["delong_p"] < 1e-6 and r["n_exams"] == n
+    with pytest.raises(SystemExit):                      # exames diferentes: nunca compara em silêncio
+        mod.compare(strong, weak.iloc[:-5], n_boot=100)

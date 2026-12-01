@@ -23,7 +23,7 @@ Repositório: \url{https://github.com/silvarawenne/ap2-topicos}}}
 \maketitle
 
 \begin{abstract}
-Avaliamos, sob protocolo controlado, a transferência de aprendizado para detectar embolia pulmonar (EP) por exame no conjunto RSNA-STR PE completo (7\,122 exames, 1,75 milhão de cortes). Uma CNN supervisionada (ResNet-50), dois ViTs (DeiT-S e DINOv2 ViT-S/14) e uma CNN médica (RadImageNet) foram usados como extratores congelados e com ajuste fino, em entrada 2.5D, com três sementes por configuração. No teste oficial (submissão tardia), o DINOv2 com decaimento da taxa por camada (LLRD) obteve log loss ponderada privada de 0,282, contra 0,560 do baseline trivial. Na partição fixa por paciente, sua AUC por exame foi 0,829 (IC95\% 0,804--0,852), acima da melhor CNN (0,806; DeLong, $p_{\mathrm{Holm}}=0{,}023$) e muito acima dos extratores congelados ($\approx$0,59). O LLRD foi decisivo para o DINOv2 (+0,248 sobre o cosseno), e o aumento de dados acrescentou 0,04--0,07. O desempenho cai em êmbolos não centrais (AUC 0,798 contra 0,965 nos centrais). Mapas de relevância de Chefer no ViT apontam para artérias pulmonares e passam no teste de randomização; nenhum modelo depende de regiões fora do corpo.
+Avaliamos, sob protocolo controlado, a transferência de aprendizado para detectar embolia pulmonar (EP) por exame no conjunto RSNA-STR PE completo (7\,122 exames, 1,75 milhão de cortes). Uma CNN supervisionada (ResNet-50), dois ViTs (DeiT-S e DINOv2 ViT-S/14) e uma CNN médica (RadImageNet) foram usados como extratores congelados e com ajuste fino, em entrada 2.5D, com três sementes por configuração. No teste oficial (submissão tardia), o DINOv2 com decaimento da taxa por camada (LLRD) obteve log loss ponderada privada de 0,282, contra 0,560 do baseline trivial. Na partição fixa por paciente, sua AUC por exame foi 0,829 (IC95\% 0,804--0,852), acima da melhor CNN (0,806; DeLong, $p_{\mathrm{Holm}}=0{,}023$) e muito acima dos extratores congelados ($\approx$0,59) e do baseline clássico do TP1 (0,626). O LLRD foi decisivo para o DINOv2 (+0,248 sobre o cosseno), e o aumento de dados acrescentou 0,04--0,07. O desempenho cai em êmbolos não centrais (AUC 0,798 contra 0,965 nos centrais). Mapas de relevância de Chefer no ViT apontam para artérias pulmonares e passam no teste de randomização; nenhum modelo depende de regiões fora do corpo.
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -66,7 +66,7 @@ Menegola \textit{et al.}~\cite{menegola2017} mostraram que o ajuste fino supera 
 \section{Resultados e Discussão}
 \begin{table}[t]
 \centering
-\caption{AUC-ROC por exame na partição de teste (1\,424 exames, 442 com EP). Uma semente: média $\pm$ desvio das 3 sementes. Conjunto: média dos escores das 3 sementes, com IC95\% por \textit{bootstrap} de exames. Configurações ordenadas por fator. Princ.\ e forte são as políticas de aumento; Cong., os extratores congelados.}
+\caption{AUC-ROC por exame na partição de teste (1\,424 exames, 442 com EP). Uma semente: média $\pm$ desvio das 3 sementes. Conjunto: média dos escores das 3 sementes, com IC95\% por \textit{bootstrap} de exames. Configurações ordenadas por fator. Princ.\ e forte são as políticas de aumento; Cong., os extratores congelados. O clássico do TP1, retreinado no treino completo, é determinístico (uma execução, sem desvio).}
 \label{tab:main}
 \footnotesize
 \setlength{\tabcolsep}{3pt}
@@ -75,7 +75,7 @@ Menegola \textit{et al.}~\cite{menegola2017} mostraram que o ajuste fino supera 
 Modelo & Configuração & 1 semente & Conjunto [IC95\%] \\
 \midrule
 Trivial (TP1) & prevalência & 0,500 & 0,500 \\
-Clássico (TP1) & descritores + logística & \pend{--} & \pend{--} \\
+Clássico (TP1) & descritores + logística & 0,626 & 0,626 [0,595; 0,658] \\
 \midrule
 ResNet-50 & Cong. & 0,597$\pm$0,004 & 0,598 [0,567; 0,630] \\
 RadImageNet & Cong. & 0,590$\pm$0,002 & 0,592 [0,561; 0,623] \\
@@ -123,6 +123,8 @@ ResNet: forte $-$ princ. & +0,010 [0,001; 0,019] & 0,053 & 1/3 \\
 \end{table}
 
 \textbf{Teste oficial.} O DINOv2 LLRD forte foi submetido com as 3 sementes, calibração de Platt na validação e as regras de consistência do desafio, recalculando tudo a partir dos DICOMs dentro do notebook. A log loss ponderada privada foi 0,282 (pública 0,292), contra 0,560 do baseline trivial de prevalências, uma redução de 50\%. O clássico do TP1 não foi submetido, porque exigiria recalcular seus descritores dentro do notebook de submissão.
+
+\textbf{Baseline do TP1.} O clássico (1\,752 descritores por exame, regressão logística), retreinado no treino completo e avaliado nos mesmos 1\,424 exames, tem AUC 0,626 [0,595; 0,658], igual à da amostra do TP1 (0,625), apesar de $2{,}1\times$ mais exames de treino e de todos os cortes. O DINOv2 LLRD o supera em 0,202 (conjunto de 3 sementes, aumento principal; $\Delta$ [0,165; 0,238], DeLong $p<10^{-28}$). Os extratores congelados e o DINOv2 com taxa constante ou cosseno ficam abaixo dele (estimativas pontuais); as demais configurações com ajuste fino ficam acima.
 
 \textbf{RQ1 e RQ2.} Os extratores congelados ficam todos em AUC $\approx$0,59, sem diferença entre famílias (Tabela~\ref{tab:main}). As representações genéricas, supervisionadas ou auto-supervisionadas, não capturam a falha de enchimento. O ajuste fino acrescenta 0,16--0,24 em todas as famílias (Tabela~\ref{tab:comp}), então é necessário. Com ajuste fino, o melhor ViT (DINOv2) supera a melhor CNN em 0,023 ($p_{\mathrm{Holm}}=0{,}023$; mesmo sinal nas 3 sementes, significativo em 2). A diferença é pequena e só aparece com a estratégia certa de ajuste.
 
