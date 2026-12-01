@@ -409,11 +409,12 @@ python scripts/19_regen_report.py --regen regen/results/tp2 --ref results/tp2
 ```
 
 `evaluate` carrega cada `model.pt`/`head.pt` e refaz as predições de validação e teste (~530 mil cortes por
-execução, cerca de 15 min numa T4; ~10 h para as 42 execuções em sequência). `19_regen_report.py` confere
+execução, 18 min numa T4 medidos; ~12 h para as 42 execuções em sequência). `19_regen_report.py` confere
 (1) o escore de exame regenerado contra o `exam_test.csv` gravado no treino e (2) a AUC por execução contra
 `results/tp2/runs.csv`, e falha acima de 0,005 de AUC ou 0,01 de escore. Como os pesos foram salvos em meia
-precisão, a diferença é muito pequena, mas não zero (medido no Kaggle com pesos reais: diferença máxima do
-escore de exame de 0,0003 a 0,0007, correlação 0,9999995). `--only` filtra execuções e `--max-exams` limita os
+precisão, a diferença é muito pequena, mas não zero. Medido no Kaggle com pesos reais: diferença máxima do
+escore de exame de 0,0003 a 0,0014 (correlação ≥ 0,999999) e, numa execução completa (1.424 + 712 exames,
+`ft_dinov2_s_llrd_main_s0`), AUC no teste 0,81339 regenerada contra 0,81342 versionada. `--only` filtra execuções e `--max-exams` limita os
 exames (teste rápido). A grade de aumentos, o baseline clássico, os subgrupos e a explicabilidade são
 regenerados pelos passos 3 a 6 do mesmo notebook.
 
@@ -424,6 +425,7 @@ ao PNG versionado: a fonte e a suavização dependem da versão do matplotlib (n
 **Limites da reprodutibilidade, declarados:** a submissão tardia só pode ser refeita dentro do Kaggle
 (competição de código); o resultado do treino em GPU não é bit a bit determinístico, então um retreino
 dá números próximos, dentro da variação entre sementes, e não idênticos; e a regeneração a partir dos pesos
-foi testada com dados sintéticos (`tests/test_tp2.py`) e, no Kaggle, com 2 das 42 execuções (100 exames por
-partição), mais o baseline clássico completo. As 42 execuções completas não foram regeneradas.
+foi testada com dados sintéticos (`tests/test_tp2.py`) e, no Kaggle, com pesos reais: 2 execuções com 100
+exames por partição e 1 execução completa, mais o baseline clássico completo. **As 42 execuções completas
+não foram regeneradas**, nem os passos de subgrupos e de explicabilidade do notebook.
 
