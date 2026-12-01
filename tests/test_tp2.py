@@ -222,3 +222,26 @@ def test_explain_end_to_end(world):
     assert len(pd.read_csv(out / "masking.csv")) == 3
     for f in ("fig_xai_comum.png", "fig_xai_erros.png", "fig_xai_randomizacao.png", "selection.csv"):
         assert (out / f).exists(), f
+
+
+def test_subgroups_analyze():
+    from pe_tp2 import subgroups as SG
+    rng = np.random.default_rng(0)
+    n = 400
+    pe = (rng.random(n) < 0.35).astype(int)
+    cen = pe * (rng.random(n) < 0.5)
+    t = pd.DataFrame({"pe": pe, "score": pe * 0.3 + rng.random(n) + cen * 0.5, "central_pe": cen,
+                      "leftsided_pe": pe, "rightsided_pe": 0, "chronic_pe": 0, "acute_and_chronic_pe": 0,
+                      "rv_lv_ratio_gte_1": cen, "rv_lv_ratio_lt_1": pe * (1 - cen), "qa_motion": 0,
+                      "qa_contrast": (rng.random(n) < 0.2).astype(int), "flow_artifact": 0,
+                      "true_filling_defect_not_pe": (1 - pe) * (rng.random(n) < 0.05),
+                      "manufacturer": rng.choice(["SIEMENS", "GE MEDICAL SYSTEMS"], n), "slice_thickness": 1.0})
+    tab, comp = SG.analyze(t, thr=0.8, n_boot=100)
+    r = tab.set_index("subgroup")
+    assert r.loc["central", "auc"] > r.loc["não central", "auc"]
+    assert r.loc["central", "n"] == cen.sum() and r.loc["central", "n_neg"] == 0
+    assert np.isnan(r.loc["falha de enchimento não-TEP: sim", "auc"])     # só negativos
+    assert 0 <= r.loc["contraste ruim: sim", "spec_ci_lo"] <= r.loc["contraste ruim: sim", "spec"]
+    c = comp.set_index("A").loc["central"]
+    assert c["diff_ci_lo"] > 0 and c["p_holm"] <= 1
+    assert "fabricante: GE" in r.index
