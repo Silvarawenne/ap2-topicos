@@ -381,15 +381,17 @@ com o nome e a revisão registrados em `run.json`). Cada pasta traz também as p
 
 | Conjunto | Execuções | Onde |
 |---|---|---|
-| Sessões GPU A e B | 18: congelado DINOv2-S e DeiT-S; ajuste fino cosseno (DINOv2-S, DeiT-S), constante e LLRD (DINOv2-S), aumento principal | saída dos notebooks Kaggle `rawennedasilvaleite/tp2-gpu-a` e `tp2-gpu-b` |
-| Melhor modelo (DINOv2-S, LLRD, aumento forte, 3 sementes) | 3 | dataset Kaggle `tp2-pesos-dinov2-llrd-strong` (entrada da submissão tardia) |
-| Modelos da explicabilidade (ResNet-50 cosseno forte, DINOv2 LLRD forte, DINOv2 congelado) | 3 | dataset Kaggle `tp2-pesos-xai` |
-| Demais execuções (ResNet-50 e RadImageNet congelados e com ajuste fino; DINOv2 LLRD sem aumento e forte) | 24 | saídas dos notebooks de GPU do João Victor no Kaggle (a confirmar o nome dos datasets) |
+| Sessões GPU A e B | 18: congelado DINOv2-S e DeiT-S; ajuste fino cosseno (DINOv2-S, DeiT-S), constante e LLRD (DINOv2-S), aumento principal | dataset Kaggle [`tp2-pesos-sessoes-ab`](https://www.kaggle.com/datasets/rawennedasilvaleite/tp2-pesos-sessoes-ab) (18 pastas, 521 MB) |
+| Melhor modelo (DINOv2-S, LLRD, aumento forte, 3 sementes) | 3 | dataset Kaggle [`tp2-pesos-dinov2-llrd-strong`](https://www.kaggle.com/datasets/jaumthelink/tp2-pesos-dinov2-llrd-strong) (entrada da submissão tardia, notebook público [`tp2-submissao`](https://www.kaggle.com/code/jaumthelink/tp2-submissao)) |
+| Modelos da explicabilidade (ResNet-50 cosseno forte, DINOv2 LLRD forte, DINOv2 congelado) | 3 | dataset Kaggle [`tp2-pesos-xai`](https://www.kaggle.com/datasets/jaumthelink/tp2-pesos-xai) |
+| RadImageNet congelado e com ajuste fino; ResNet-50 cosseno, aumento principal | 9 | saída do notebook público [`tp2-bench`](https://www.kaggle.com/code/jaumthelink/tp2-bench/output) |
+| DINOv2-S LLRD sem aumento e com aumento forte | 6 | saída do notebook público [`tp2-bech2`, versão 3](https://www.kaggle.com/code/jaumthelink/tp2-bech2/output) |
+| ResNet-50 congelado; ResNet-50 cosseno forte, sementes 1 e 2 | 5 | saída do notebook público [`tp2-bech2`, versão 2](https://www.kaggle.com/code/jaumthelink/tp2-bech2/output?scriptVersionId=374663837) |
+| ResNet-50 cosseno forte, semente 0 | 1 | dataset `tp2-pesos-xai` (acima) |
+| ResNet-50 cosseno sem aumento | 3 | dataset Kaggle [`tp2-pesos-resnet50-sem-aumento`](https://www.kaggle.com/datasets/jaumthelink/tp2-pesos-resnet50-sem-aumento) (a versão 1 do `tp2-bech2`, que as treinou, foi interrompida antes de salvar a saída) |
 
-**Atenção para a entrega:** esses datasets e saídas de notebook são **privados** no Kaggle. O enunciado
-exige os pesos "disponibilizados por link": antes de entregar, o grupo deve torná-los públicos (ou copiá-los
-para um armazenamento com link público) e colocar os links nesta tabela. RadImageNet: pesos oficiais
-(espelho `Lab-Rasool/RadImageNet`, revisão fixa em `src/pe_tp2/models.py`).
+Todos os links acima são públicos. RadImageNet: pesos oficiais (espelho `Lab-Rasool/RadImageNet`, revisão
+fixa em `src/pe_tp2/models.py`).
 
 ### 8.4 Regenerar tabelas e figuras a partir dos pesos, sem retreinar
 
